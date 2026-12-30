@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <string>
 #include "level.h"
+#include "guide_lights.h"
 #include "test_out.h"
 
 /// Hold each made-up position for a second and check what the level makes of it.
@@ -56,6 +57,42 @@ inline void test_level() {
   l.locked = false;
   hold(90, 1500); check(l.rotation == 90, "unlocked: turns again");
   hold(0, 1500);
+  // When each LED is brightest: a light running clockwise reaches them in clockwise order.
+  auto runs = [&](int first, bool clockwise) {
+    int before = -1;
+    for (int k = 0; k < 5; k++) {
+      const int place = clockwise ? k : 4 - k, led = first + (GuideLights::CLOCKWISE ? place : 4 - place);
+      int best = 0;
+      for (int t = 0; t < 200; t++)  // one round
+        if (GuideLights::brightness(l, led, t / 200.0f) > GuideLights::brightness(l, led, best / 200.0f)) best = t;
+      if (best <= before) return false;
+      before = best;
+    }
+    return true;
+  };
+  hold(10, 2000); check(runs(0, true) && runs(5, true), "right side high: runs down the right, up the left");
+  hold(-10, 2000); check(runs(0, false) && runs(5, false), "left side high: runs down the left, up the right");
+  hold(0, 1000); check(GuideLights::brightness(l, 0, 0) == 1 && GuideLights::brightness(l, 7, 0.4f) == 1, "level: steady");
+  auto lie = [&](float x, float y, float z) { for (int i = 0; i < 100; i++) l.update(x, y, z, now += 20, false); };
+  auto pulses = [&](int led) { return GuideLights::brightness(l, led, 0.5f) - GuideLights::brightness(l, led, 0); };
+  lie(s(8), 0, c(8)); check(pulses(2) > 0.5f && pulses(7) == 0, "flat, right side high: the right pulses");
+  lie(s(-8), 0, -c(8)); check(pulses(7) > 0.5f && pulses(2) == 0, "face down, left side high: the left pulses");
+  hold(90, 2000); lie(s(8), 0, c(8)); check(l.rotation == 90 && pulses(2) > 0.5f && pulses(7) == 0, "the same with the screen turned");
+  hold(0, 2000);
+  // Close to level, with the angle wobbling: even steps forward, about 1.6 s a round.
+  GuideLights lights;
+  Level wobbly = l;
+  float least = 1, most = 0, total = 0;
+  lights.update(wobbly, 500000);
+  for (int i = 1; i <= 200; i++) {
+    wobbly.off = 2 + 0.04f * s(i * 77);  // 0.4 degrees either way
+    const float before = lights.phase;
+    lights.update(wobbly, 500000 + i * 30);
+    float moved = lights.phase - before;
+    if (moved < -0.5f) moved += 1;
+    least = std::min(least, moved); most = std::max(most, moved); total += moved;
+  }
+  check(least > 0.017f && most < 0.021f && total > 3.5f && total < 4.0f, "blue lights glide, and slowly");
   Level fresh;
   fresh.update(s(80), c(80), 0, 5, false); check(fresh.rotation == 90, "starts the right way up at once");
   hold(5, 1000); check(l.guidance() == -1, "silent at 5 degrees");

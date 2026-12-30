@@ -13,7 +13,7 @@ Turns an M5Stack Core2 into a digital level, using [ESPHome](https://esphome.io)
 - **Lying flat**, face up or face down: a round bubble level for both directions.
 - **Standing on any of its four edges**: a 180-degree level. The screen turns to match once you hold it on another edge for a second, not while you tilt it. Or lock the rotation in the settings, to measure from one edge only.
 - **Sound and vibration** start 3 degrees from level, speed up as you get closer, and turn solid once you are there.
-- **Side lights** show the state in four steps: red, orange, blue within 3 degrees, green when level.
+- **Side lights** show the state in four steps: red, orange, blue within 3 degrees, green when level. They also show which way to move: a light runs down the side that is too high and up the other, or the high side pulses when lying flat.
 - **Steady numbers** in whole degrees, without flicker.
 - **Set zero** to correct the sensor, separately for each edge and for lying flat.
 - **Two themes**, Classic and Evangelion. Switch with **Theme** in the settings.

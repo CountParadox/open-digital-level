@@ -1,6 +1,6 @@
 # M5Stack Core2 as a digital level: a round bubble level lying flat, a 180-degree one on any edge.
 # Beeps (and vibration, if switched on) start 3 degrees from level, speed up, and turn solid once there.
-# The side lights show it too: red, orange, blue (beeping range), green (level).
+# The side lights show it too: red, orange, blue (beeping range), green (level), and run the way to move.
 # Tap the screen for sound, vibration, lights, theme, rotation and "Set zero".
 
 substitutions:
@@ -12,6 +12,7 @@ esphome:
   min_version: 2026.12.0
   includes:
     - core2-lib/ui/level.h
+    - core2-lib/ui/guide_lights.h
     - core2-lib/ui/level_view.h
     - core2-lib/ui/eva_draw.h
     - core2-lib/ui/eva_view.h
@@ -374,37 +375,36 @@ script:
             dimmed = true;
           }
 
-          // Side lights: one plain colour per step, no fading.
+          // Side lights: one plain colour per step, moving the way to turn the level.
           static int lit = -1;
-          static uint32_t lit_at = 0;
-          static bool again = false;
+          static uint32_t lit_at = 0, frame_at = 0;
+          static bool powered = false;
           const int want = !id(lights).state ? -1 : l.step + (dimmed ? 4 : 0);
-          auto light_up = [&]() {
-            static const float COLORS[4][3] = {{1, 0, 0}, {1, 0.32f, 0}, {0, 0.2f, 1}, {0, 1, 0.1f}};
+          auto *strip = static_cast<light::AddressableLight *>(id(side_leds).get_output());
+          if (want != lit) {
+            if (want >= 0 && !powered) id(power).set_base_power(powered = true);  // the LEDs' 5 V supply
+            lit = want;
+            lit_at = now;
+            strip->set_effect_active(want >= 0);  // the colours come from here, not from the light itself
             auto call = id(side_leds).make_call();
             call.set_state(want >= 0);
-            if (want >= 0) {
-              const float *c = COLORS[want % 4];
-              call.set_rgb(c[0], c[1], c[2]);
-              call.set_brightness(want >= 4 ? 0.15f : 0.6f);
-            }
+            if (want >= 0) call.set_brightness(want >= 4 ? 0.15f : 0.6f);
             call.set_transition_length(0);
             call.set_save(false);
             call.perform();
-          };
-          if (want != lit) {
-            if (lit < 0) id(power).set_base_power(true);  // the LEDs' 5 V supply
-            lit = want;
-            lit_at = now;
-            again = true;
-            light_up();
-          } else if (again && now - lit_at > 60) {
-            // Send it once more, in case the supply was still starting.
-            again = false;
-            if (lit >= 0)
-              static_cast<light::AddressableLight *>(id(side_leds).get_output())->schedule_show();
-            else
-              id(power).set_base_power(false);
+          } else if (lit >= 0 && now - frame_at >= 30) {
+            static const uint8_t COLORS[4][3] = {{255, 0, 0}, {255, 82, 0}, {0, 51, 255}, {0, 255, 26}};
+            const uint8_t *c = COLORS[lit % 4];
+            static GuideLights guide_lights;
+            frame_at = now;
+            guide_lights.update(l, now);
+            for (int i = 0; i < GuideLights::COUNT; i++) {
+              const float b = GuideLights::brightness(l, i, guide_lights.phase);
+              (*strip)[i] = Color((uint8_t) (c[0] * b), (uint8_t) (c[1] * b), (uint8_t) (c[2] * b));
+            }
+            strip->schedule_show();
+          } else if (lit < 0 && powered && now - lit_at > 60) {
+            id(power).set_base_power(powered = false);
           }
 
           // Screen.
