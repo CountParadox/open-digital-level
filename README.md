@@ -11,7 +11,7 @@ Turns an M5Stack Core2 into a digital level, using [ESPHome](https://esphome.io)
 ![Evangelion theme: level, nearly level, lying flat, and the settings](docs/evangelion.png)
 
 - **Lying flat**, face up or face down: a round bubble level for both directions.
-- **Standing on any of its four edges**: a 180-degree level. The screen turns to match.
+- **Standing on any of its four edges**: a 180-degree level. The screen turns to match once you hold it on another edge for a second, not while you tilt it.
 - **Sound and vibration** start 3 degrees from level, speed up as you get closer, and turn solid once you are there.
 - **Side lights** show the state in four steps: red, orange, blue within 3 degrees, green when level.
 - **Steady numbers** in whole degrees, without flicker.

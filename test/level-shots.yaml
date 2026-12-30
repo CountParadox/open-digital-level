@@ -34,7 +34,7 @@ script:
           id(notice) = name.rfind("note-", 0) == 0 ? "Too far off" : nullptr;
           id(draw_settings).execute();
       - repeat:
-          count: 60
+          count: 90
           then:
             - script.execute: {id: new_reading, ax: !lambda return ax;, ay: !lambda return ay;, az: !lambda return az;}
             - delay: 20ms

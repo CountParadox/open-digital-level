@@ -44,6 +44,14 @@ inline void test_level() {
   }
   auto check = [&](bool ok, const char *name) { bad += !ok; printf("TEST %s: %s\n", ok ? "ok  " : "FAIL", name); };
   auto hold = [&](float d, int ms) { for (; ms > 0; ms -= 20) l.update(s(d), c(d), 0, now += 20, false); };
+  hold(0, 2000);
+  hold(65, 5000); check(l.rotation == 0, "does not turn at 65 degrees, however long");
+  hold(88, 700); hold(30, 500); hold(88, 700); check(l.rotation == 0, "does not turn when only swung past");
+  hold(88, 600); check(l.rotation == 90, "turns once held on the next edge");
+  hold(25, 5000); check(l.rotation == 90, "does not turn back at 25 degrees");
+  hold(0, 1500); check(l.rotation == 0, "turns back once upright again");
+  Level fresh;
+  fresh.update(s(80), c(80), 0, 5, false); check(fresh.rotation == 90, "starts the right way up at once");
   hold(5, 1000); check(l.guidance() == -1, "silent at 5 degrees");
   hold(2.8f, 1000); const int slow = l.guidance();
   hold(1, 1000); const int fast = l.guidance();

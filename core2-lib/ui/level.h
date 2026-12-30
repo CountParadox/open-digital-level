@@ -60,7 +60,7 @@ class Level {
       this->flat = !this->flat;
     this->face_down = this->z_ < 0;
 
-    this->measure_();
+    this->measure_(now);
     this->right_text.update(std::fabs(this->right));
     this->up_text.update(std::fabs(this->up));
     const float a = this->flat ? this->right : this->roll, b = this->flat ? this->up : 0;
@@ -117,6 +117,8 @@ class Level {
  protected:
   static constexpr float ENTER = 0.5f, LEAVE = 0.9f, RANGE = 3.0f, CLOSER = 10.0f;  // beeps start within RANGE
   static constexpr float DEG = 57.29578f;
+  static constexpr float TURN = 70.0f;       // how far to tilt before the screen turns
+  static constexpr uint32_t TURN_MS = 1000;  // and for how long
   static float sq(float v) { return v * v; }
   static float wrap(float a) { return a - 360.0f * std::round(a / 360.0f); }
 
@@ -128,8 +130,9 @@ class Level {
     this->off_text.update(this->level ? 0 : this->off);  // never "1" while it says level
   }
 
-  void measure_() {
+  void measure_(uint32_t now) {
     if (this->flat) {
+      this->turning_ = false;
       const float z = std::fabs(this->z_);
       this->raw_x_ = std::atan2(this->x_, z) * DEG;
       this->raw_y_ = std::atan2(this->y_, z) * DEG;
@@ -146,8 +149,14 @@ class Level {
     }
     const float angle = std::atan2(this->x_, this->y_) * DEG;
     this->raw_roll_ = wrap(angle - this->rotation);
-    // Turn the screen only well past the diagonal, so it does not flip back and forth.
-    if (std::fabs(this->raw_roll_) > 55.0f) {
+    // Turn the screen only when it is clearly held on another edge for a moment, not while it is being tilted or
+    // handled. Only the very first reading picks the nearest edge at once.
+    const bool turn = std::fabs(this->raw_roll_) > (this->started_ ? TURN : 45.0f);
+    if (turn && !this->turning_)
+      this->turning_at_ = now;
+    this->turning_ = turn;
+    if (turn && (!this->started_ || now - this->turning_at_ >= TURN_MS)) {
+      this->turning_ = false;
       this->rotation = ((int) std::lround(angle / 90.0f) * 90 + 360) % 360;
       this->raw_roll_ = wrap(angle - this->rotation);
     }
@@ -159,7 +168,8 @@ class Level {
   float x_{0}, y_{0}, z_{0};
   float raw_roll_{0}, raw_x_{0}, raw_y_{0};
   float still_a_{0}, still_b_{0};
-  uint32_t moved_at_{0};
+  uint32_t moved_at_{0}, turning_at_{0};
+  bool turning_{false};
 };
 
 inline Level the_level;
