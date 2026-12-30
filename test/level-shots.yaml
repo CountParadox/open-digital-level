@@ -130,6 +130,14 @@ script:
           id(notice) = nullptr;
           id(saved_zero) = id(kept_zero);
       - lambda: |-
+          test_printf("TEST %s: a touch cannot open the menu\n", !lv_obj_has_flag(id(canvas), LV_OBJ_FLAG_CLICKABLE) ? "ok  " : "FAIL");
+          id(power_click).execute();
+          test_printf("TEST %s: a press opens the menu\n", !lv_obj_has_flag(id(settings), LV_OBJ_FLAG_HIDDEN) ? "ok  " : "FAIL");
+      - delay: 300ms
+      - lambda: |-
+          id(power_click).execute();
+          test_printf("TEST %s: another closes it\n", lv_obj_has_flag(id(settings), LV_OBJ_FLAG_HIDDEN) && !id(open_settings).is_running() ? "ok  " : "FAIL");
+      - lambda: |-
           id(pose).execute("classic-far", 7.0, 6.9, 0);
           id(pose).execute("set-classic", 0, 9.8, 0);
           id(pose).execute("set-sure", 0, 9.8, 0);

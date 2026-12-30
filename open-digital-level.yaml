@@ -1,7 +1,7 @@
 # M5Stack Core2 as a digital level: a round bubble level lying flat, a 180-degree one on any edge.
 # Beeps (and vibration, if switched on) start 3 degrees from level, speed up, and turn solid once there.
 # The side lights show it too: red, orange, blue (beeping range), green (level), and run the way to move.
-# Tap the screen for sound, vibration, lights, theme, rotation and "Set zero".
+# Press the power button for sound, vibration, lights, theme, rotation and "Set zero".
 
 substitutions:
   timezone: Etc/UTC  # yours, for example Europe/London
@@ -330,6 +330,11 @@ time:
         then:
           - script.execute: draw_clock
 
+interval:
+  - interval: 50ms
+    then:
+      - lambda: if (id(power).power_button_clicked()) id(power_click).execute();
+
 script:
   # Runs for every motion reading, 50 times a second.
   - id: new_reading
@@ -564,6 +569,15 @@ script:
           if (which == 3) id(theme).make_call().select_next(true).perform();
           if (which == 4) id(auto_rotation).toggle();
       - script.execute: open_settings
+  # A press of the power button opens or closes the settings. Not a double click: the power chip misses quick presses.
+  - id: power_click
+    then:
+      - lambda: |-
+          ESP_LOGD("level", "Power button");
+          lv_display_trigger_activity(nullptr);
+          id(wake).execute();
+          if (lv_obj_has_flag(id(settings), LV_OBJ_FLAG_HIDDEN)) id(open_settings).execute();
+          else id(close_settings).execute();
   - id: open_settings
     mode: restart
     then:
@@ -800,9 +814,7 @@ lvgl:
             border_width: 0
             pad_all: 0
             scrollable: false
-            clickable: true
-            on_press:
-              - script.execute: open_settings
+            clickable: false
         - label:
             id: clock_label
             x: 10

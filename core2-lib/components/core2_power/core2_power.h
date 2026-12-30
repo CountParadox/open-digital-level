@@ -26,6 +26,8 @@ class Core2Power : public output::FloatOutput, public Component, public i2c::I2C
   void set_idle_scale(float scale);
   /// Battery charge in percent, estimated from its voltage; NAN if there is no battery or it cannot be read.
   float battery_percent();
+  /// True once after each short press of the power button. Ask often: presses in between count as one.
+  bool power_button_clicked();
   bool is_charging();
   bool is_plugged_in();
   float battery_voltage();

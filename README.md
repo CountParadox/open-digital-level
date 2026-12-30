@@ -44,7 +44,7 @@ To use the ESPHome add-on for Home Assistant, copy `open-digital-level.yaml` and
 
 ## Use
 
-Tap the screen for the settings: Sound (Off, Low, Med, High), Vibration, Lights, Theme, Rotation, Set zero and Clear zero. Tap **Exit** to go back.
+Press the power button for the settings: Sound (Off, Low, Med, High), Vibration, Lights, Theme, Rotation, Set zero and Clear zero. Tap **Exit** or press it again to go back. Touching the screen does nothing until the settings are open, so you cannot open them by accident. Holding the power button for several seconds switches the Core2 off.
 
 Motion sensors like this one can be a degree or two out. To correct it, hold the Core2 against something you know is level, tap **Set zero**, tap again when it asks "Sure?", and keep still for two seconds. Do this once for each way you use it.
 
@@ -62,7 +62,7 @@ The microphone is not used: it shares a pin with the speaker.
 - The screen, USB-C, power button, side lights and speaker stay clear. The reset button and SD slot are underneath, so pull the Core2 out to reach them.
 - **Set zero** once it is fitted, which also corrects for the print.
 
-The first print fitted well but did not lock in, so the clip now has a hook that snaps into the square recess in the back of the Core2 for AWS. **The hook has not been test-printed yet.** To take the Core2 out, pull the top of the clip back and lift. The STEP file is there if you need to adjust the fit.
+The first print fitted well but did not lock in, so the clip now has a hook that snaps into the square recess in the back of the Core2 for AWS. The current version has been printed in PLA and fits well. To take the Core2 out, pull the top of the clip back and lift. The STEP file is there if you need to adjust the fit.
 
 ## Test
 

@@ -17,6 +17,8 @@ static const uint8_t REG_BOOST_ENABLE = 0x10;
 static const uint8_t REG_POWER_ENABLE = 0x12;
 static const uint8_t REG_DCDC3_VOLTAGE = 0x27;  // backlight
 static const uint8_t REG_LDO23_VOLTAGE = 0x28;  // high nibble: LCD logic, low nibble: vibration
+static const uint8_t REG_EVENTS_3_ENABLE = 0x42;
+static const uint8_t REG_EVENTS_3 = 0x46;
 static const uint8_t REG_BATTERY_VOLTAGE = 0x78;
 static const uint8_t REG_ADC_ENABLE = 0x82;
 static const uint8_t REG_GPIO0_FUNCTION = 0x90;  // selects whether the base supplies or receives 5 V
@@ -31,6 +33,7 @@ static const uint8_t ENABLE_BOOST = 1 << 2;
 static const uint8_t ENABLE_DCDC3 = 1 << 1;
 static const uint8_t ENABLE_LDO2 = 1 << 2;
 static const uint8_t ENABLE_LDO3 = 1 << 3;
+static const uint8_t EVENT_SHORT_PRESS = 1 << 1;
 static const uint8_t LCD_RESET_LEVEL = 1 << 1;
 static const uint8_t SPEAKER_ENABLE_LEVEL = 1 << 2;
 
@@ -71,7 +74,16 @@ void Core2Power::setup() {
   this->set_base_power(false);
   this->set_speaker_power(false);
   this->update_bits_(REG_GPIO2_FUNCTION, 0x07, 0x00);  // GPIO2 follows the level set above
+  this->update_bits_(REG_EVENTS_3_ENABLE, EVENT_SHORT_PRESS, EVENT_SHORT_PRESS);
+  this->power_button_clicked();  // forget the press that switched it on
   this->apply_backlight_();
+}
+
+bool Core2Power::power_button_clicked() {
+  uint8_t events;
+  // Writing the bit back clears it.
+  return this->ready_ && this->read_byte(REG_EVENTS_3, &events) && (events & EVENT_SHORT_PRESS) &&
+         this->write_byte(REG_EVENTS_3, EVENT_SHORT_PRESS);
 }
 
 void Core2Power::write_state(float state) {
