@@ -111,6 +111,9 @@ interval:
           id(pose).execute("set-classic", 0, 9.8, 0);
           id(pose).execute("set-sure", 0, 9.8, 0);
           id(pose).execute("note-classic", 2.0, 9.6, 0);
+          id(pose).execute("classic-level", 0, 9.8, 0);
+          id(pose).execute("classic-near", -0.35, 9.8, 0);
+          id(pose).execute("classic-flat", 1.6, -0.8, 9.6);
           id(pose).execute("eva-level", 0, 9.8, 0);
           id(pose).execute("eva-near", -0.35, 9.8, 0);
           id(pose).execute("eva-mid", 1.2, 9.7, 0);

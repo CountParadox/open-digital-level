@@ -2,7 +2,13 @@
 
 Turns an M5Stack Core2 into a digital level, using [ESPHome](https://esphome.io).
 
-![Lying flat and on edge, in both themes](docs/screens.png)
+**Classic theme**
+
+![Classic theme: level, nearly level, lying flat, and the settings](docs/classic.png)
+
+**Evangelion theme**
+
+![Evangelion theme: level, nearly level, lying flat, and the settings](docs/evangelion.png)
 
 - **Lying flat**, face up or face down: a round bubble level for both directions.
 - **Standing on any of its four edges**: a 180-degree level. The screen turns to match.
@@ -10,7 +16,7 @@ Turns an M5Stack Core2 into a digital level, using [ESPHome](https://esphome.io)
 - **Side lights** show the state in four steps: red, orange, blue within 3 degrees, green when level.
 - **Steady numbers** in whole degrees, without flicker.
 - **Set zero** to correct the sensor, separately for each edge and for lying flat.
-- **Two themes**: Classic and Evangelion.
+- **Two themes**, Classic and Evangelion. Switch with **Theme** in the settings.
 - Time, date, battery and Wi-Fi along the top.
 - Works on its own. With [Home Assistant](https://www.home-assistant.io) you also get the angle, a "level" sensor, and the same settings.
 
