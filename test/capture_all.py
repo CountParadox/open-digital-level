@@ -1,13 +1,19 @@
-"""Save every named screenshot from test/level-shots.yaml. Usage: capture_all.py PORT OUTDIR [SECONDS]"""
+﻿"""Save every named screenshot from test/level-shots.yaml. Usage: capture_all.py PORT_OR_ADDRESS OUTDIR [SECONDS]"""
 import base64, pathlib, struct, sys, time, zlib
-import serial
+import socket
 out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
-s = serial.Serial(); s.port, s.baudrate, s.timeout, s.dtr, s.rts = sys.argv[1], 921600, 1, False, False
-s.open(); s.rts = True; time.sleep(.1); s.rts = False
+if "." in sys.argv[1]:
+    c = socket.create_connection((sys.argv[1], 3333), 20); c.settimeout(280)  # over Wi-Fi: connecting starts the test
+    s = c.makefile("rb")
+else:
+    import serial
+    s = serial.Serial(); s.port, s.baudrate, s.timeout, s.dtr, s.rts = sys.argv[1], 921600, 1, False, False
+    s.open(); s.rts = True; time.sleep(.1); s.rts = False
 end, name, size, rows, seen = time.time() + float(sys.argv[3] if len(sys.argv) > 3 else 75), None, None, [], set()
 chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
 while time.time() < end:
     l = s.readline().decode("utf8", "replace").strip()
+    if l == "TEST DONE": break
     if l.startswith("SHOT_NAME"):
         name = l.split()[1]
         if name in seen: break

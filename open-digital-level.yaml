@@ -1,7 +1,7 @@
 # M5Stack Core2 as a digital level: a round bubble level lying flat, a 180-degree one on any edge.
 # Beeps (and vibration, if switched on) start 3 degrees from level, speed up, and turn solid once there.
 # The side lights show it too: red, orange, blue (beeping range), green (level).
-# Tap the screen for sound, vibration, lights, theme and "Set zero".
+# Tap the screen for sound, vibration, lights, theme, rotation and "Set zero".
 
 substitutions:
   timezone: Etc/UTC  # yours, for example Europe/London
@@ -24,6 +24,8 @@ esphome:
         - lambda: |-
             App.set_loop_interval(8);
             std::copy(id(saved_zero).begin(), id(saved_zero).end(), the_level.zero);
+            the_level.locked = !id(auto_rotation).state;
+            if (the_level.locked) the_level.rotation = id(saved_rotation);
             the_view.attach(id(canvas));
             the_eva_view.attach(id(canvas));
             the_eva_view.small = id(eva_small)->get_lv_font();
@@ -33,7 +35,18 @@ esphome:
         - script.execute: draw_battery
         - script.execute: apply_theme
 
+# Save soon after a change: a level is often switched off right after use.
+preferences:
+  flash_write_interval: 3s
+
 globals:
+  - id: saved_rotation  # for when the rotation is locked
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: sample_at
+    type: uint32_t
+    initial_value: '0x80000000'
   - id: asking  # which button waits for a second tap: 0 none, 1 Set zero, 2 Clear zero
     type: int
     initial_value: '0'
@@ -191,9 +204,9 @@ binary_sensor:
 
 switch:
   - platform: template
-    id: sound
-    name: Sound
-    icon: mdi:volume-high
+    id: auto_rotation
+    name: Auto Rotation
+    icon: mdi:screen-rotation
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
     on_state:
@@ -217,6 +230,19 @@ switch:
       - script.execute: draw_settings
 
 select:
+  - platform: template
+    id: sound
+    name: Sound
+    icon: mdi:volume-high
+    optimistic: true
+    restore_value: true
+    initial_option: Med
+    options: ["Off", Low, Med, High]
+    on_value:
+      - lambda: |-
+          static const float VOLUMES[] = {0, 0.04f, 0.12f, 0.35f};
+          if (i > 0 && i < 4) the_beeper.set_volume(VOLUMES[i]);
+      - script.execute: draw_settings
   - platform: template
     id: theme
     name: Theme
@@ -313,11 +339,17 @@ script:
           static bool motor_on = false, amp_on = false, dimmed = false;
           const uint32_t now = millis();
           Level &l = the_level;
+          if (l.locked == id(auto_rotation).state) {
+            l.locked = !l.locked;
+            id(saved_rotation) = l.rotation;
+          }
           l.update(ax, ay, az, now, motor_on || (motor_at && now - motor_at < 150));
 
           // Sound and vibration.
           const int guide = l.guidance();
-          the_beeper.set(id(sound).state ? guide : -1);
+          // After choosing a loudness in the settings, one beep lets you hear it.
+          const bool sample = now - id(sample_at) < 100;
+          the_beeper.set(id(sound).active_index().value_or(0) == 0 ? -1 : sample ? 1000 : guide);
           if (the_beeper.busy() != amp_on) {
             amp_on = !amp_on;
             id(power).set_speaker_power(amp_on);
@@ -427,16 +459,19 @@ script:
           lv_obj_set_hidden(big, !classic);
           lv_obj_set_hidden(hint, !classic);
           lv_obj_set_hidden(axes, !classic || !flat);
-          // Settings: four big switches, then a row of three small buttons. Portrait stacks the switches.
+          // Settings: five big buttons, then a row of three small ones.
           lv_obj_t *buttons[] = {id(sound_button), id(vibration_button), id(lights_button), id(theme_button),
-                                 id(zero_button), id(clear_button), id(exit_button)};
+                                 id(rotation_button), id(zero_button), id(clear_button), id(exit_button)};
           const int wide = portrait ? 240 : 320;
-          for (int i = 0; i < 7; i++) {
-            const bool small = i >= 4;
-            const int across = small ? 3 : portrait ? 1 : 2, column = small ? i - 4 : i % across, row = small ? 0 : i / across;
-            const int w = (wide - 16 - (across - 1) * 10) / across;
-            lv_obj_set_size(buttons[i], w, small ? 46 : portrait ? 50 : 64);
-            lv_obj_set_pos(buttons[i], 8 + column * (w + 10), small ? (portrait ? 232 : 152) : portrait ? 4 + row * 56 : 4 + row * 72);
+          struct Row { int count, y, height; };
+          static const Row LANDSCAPE[] = {{2, 4, 64}, {3, 76, 64}, {3, 152, 46}}, PORTRAIT[] = {{1, 4, 68}, {2, 80, 68}, {2, 156, 68}, {3, 232, 46}};
+          int next = 0;
+          for (const Row *row = portrait ? PORTRAIT : LANDSCAPE; next < 8; row++) {
+            const int w = (wide - 16 - (row->count - 1) * 10) / row->count;
+            for (int i = 0; i < row->count; i++, next++) {
+              lv_obj_set_size(buttons[next], w, row->height);
+              lv_obj_set_pos(buttons[next], 8 + i * (w + 10), row->y);
+            }
           }
           if (!flat) {
             lv_obj_align(big, LV_ALIGN_TOP_MID, 6, portrait ? 178 : 132);
@@ -512,7 +547,7 @@ script:
       - lambda: id(asking) = 0;
       - script.execute: draw_settings
 
-  # A big button in the settings: 0 sound, 1 vibration, 2 lights, 3 theme. Acts as soon as it is touched.
+  # A big button in the settings: 0 sound, 1 vibration, 2 lights, 3 theme, 4 rotation. Acts as soon as it is touched.
   - id: press
     parameters: {which: int}
     then:
@@ -520,10 +555,14 @@ script:
           static uint32_t last = 0;
           if (millis() - last < 200) return;  // the same touch, lost for a moment
           last = millis();
-          if (which == 0) id(sound).toggle();
+          if (which == 0) {
+            id(sound).make_call().select_next(true).perform();
+            id(sample_at) = millis();
+          }
           if (which == 1) id(vibration).toggle();
           if (which == 2) id(lights).toggle();
           if (which == 3) id(theme).make_call().select_next(true).perform();
+          if (which == 4) id(auto_rotation).toggle();
       - script.execute: open_settings
   - id: open_settings
     mode: restart
@@ -544,7 +583,7 @@ script:
       - lambda: |-
           const bool eva = the_eva_view.active;
           // Only touch the buttons that look different now: every change here means drawing that button again.
-          static struct { lv_obj_t *button; uint32_t fill, text; int eva; } looks[7]{};
+          static struct { lv_obj_t *button; uint32_t fill, text; int eva; } looks[8]{};
           auto paint = [eva](lv_obj_t *button, uint32_t fill, uint32_t text, bool small) {
             auto *look = looks;
             while (look->button && look->button != button) look++;
@@ -575,7 +614,12 @@ script:
             paint(button, lit ? on : off, lit ? on_text : off_text, false);
             put(state, lit ? "On" : "Off");
           };
-          paint_switch(id(sound_button), id(sound_state), id(sound).state);
+          static const char *const LOUD[] = {"Off", "Low", "Med", "High"};
+          const int loud = std::min<int>(id(sound).active_index().value_or(0), 3);
+          paint_switch(id(sound_button), id(sound_state), loud > 0);
+          put(id(sound_state), LOUD[loud]);
+          paint_switch(id(rotation_button), id(rotation_state), id(auto_rotation).state);
+          put(id(rotation_state), id(auto_rotation).state ? "Auto" : "Locked");
           paint_switch(id(vibration_button), id(vibration_state), id(vibration).state);
           paint_switch(id(lights_button), id(lights_state), id(lights).state);
           paint(id(theme_button), off, off_text, false);
@@ -624,6 +668,9 @@ script:
           if (the_eva_view.active)
             for (char &c : date) c = toupper(c);
           lv_label_set_text(id(date_label), date.c_str());
+          // The clock's width depends on its digits.
+          lv_obj_update_layout(id(clock_label));
+          lv_obj_set_x(id(date_label), lv_obj_get_x2(id(clock_label)) + 8);
 
   # Only shown while connected.
   - id: draw_wifi
@@ -913,6 +960,26 @@ lvgl:
                         y: 13
                         text_color: 0xCBD5E1
                         text: "Classic"
+              - button:
+                  id: rotation_button
+                  radius: 14
+                  bg_color: 0x1E2935
+                  shadow_width: 0
+                  on_press:
+                    - script.execute: {id: press, which: 4}
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: -11
+                        text_font: font_button
+                        text_color: 0xF8FAFC
+                        text: "Rotation"
+                    - label:
+                        id: rotation_state
+                        align: CENTER
+                        y: 13
+                        text_color: 0xCBD5E1
+                        text: "Auto"
               - button:
                   id: zero_button
                   radius: 10

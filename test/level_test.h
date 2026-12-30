@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <string>
 #include "level.h"
+#include "test_out.h"
 
 /// Hold each made-up position for a second and check what the level makes of it.
 inline void test_level() {
@@ -39,10 +40,10 @@ inline void test_level() {
                     l.level == (t.off < 0.5f) &&
                     (!t.flat || (std::fabs(l.right - t.right) < 0.1f && std::fabs(l.up - t.up) < 0.1f));
     bad += !ok;
-    printf("TEST %s: %s flat=%d rot=%d off=%.2f roll=%.2f right=%.2f up=%.2f\n", ok ? "ok  " : "FAIL", t.name, l.flat,
+    test_printf("TEST %s: %s flat=%d rot=%d off=%.2f roll=%.2f right=%.2f up=%.2f\n", ok ? "ok  " : "FAIL", t.name, l.flat,
            l.rotation, l.off, l.roll, l.right, l.up);
   }
-  auto check = [&](bool ok, const char *name) { bad += !ok; printf("TEST %s: %s\n", ok ? "ok  " : "FAIL", name); };
+  auto check = [&](bool ok, const char *name) { bad += !ok; test_printf("TEST %s: %s\n", ok ? "ok  " : "FAIL", name); };
   auto hold = [&](float d, int ms) { for (; ms > 0; ms -= 20) l.update(s(d), c(d), 0, now += 20, false); };
   hold(0, 2000);
   hold(65, 5000); check(l.rotation == 0, "does not turn at 65 degrees, however long");
@@ -50,6 +51,11 @@ inline void test_level() {
   hold(88, 600); check(l.rotation == 90, "turns once held on the next edge");
   hold(25, 5000); check(l.rotation == 90, "does not turn back at 25 degrees");
   hold(0, 1500); check(l.rotation == 0, "turns back once upright again");
+  l.locked = true;
+  hold(90, 5000); check(l.rotation == 0 && std::fabs(l.off - 90) < 0.5f, "locked: stays, and measures from its own edge");
+  l.locked = false;
+  hold(90, 1500); check(l.rotation == 90, "unlocked: turns again");
+  hold(0, 1500);
   Level fresh;
   fresh.update(s(80), c(80), 0, 5, false); check(fresh.rotation == 90, "starts the right way up at once");
   hold(5, 1000); check(l.guidance() == -1, "silent at 5 degrees");
@@ -68,7 +74,7 @@ inline void test_level() {
     hold(d, 1500);
     char text[16];
     l.off_text.print(text, sizeof(text), "");
-    if (std::string(text) != want) printf("TEST reads %s, wanted %s\n", text, want);
+    if (std::string(text) != want) test_printf("TEST reads %s, wanted %s\n", text, want);
     return std::string(text) == want;
   };
   check(reads(12.3f, "12") && reads(12.6f, "12") && reads(13.2f, "13") && reads(12.8f, "13"), "whole degrees far from level");
@@ -89,5 +95,5 @@ inline void test_level() {
     last = text;
   }
   check(changes == 0, "steady while wobbling around 7.5 degrees");
-  printf("TEST RESULT: %d failed\n", bad);
+  test_printf("TEST RESULT: %d failed\n", bad);
 }

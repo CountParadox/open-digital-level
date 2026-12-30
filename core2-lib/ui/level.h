@@ -27,6 +27,7 @@ class Level {
   bool flat{false};       // lying on its back or face down; otherwise standing on an edge
   bool face_down{false};
   int rotation{0};        // which way up the screen should be: 0, 90, 180 or 270
+  bool locked{false};     // keep the rotation as it is, and measure from that edge only
   float roll{0};          // on edge: where true "up" is, clockwise from the top of the screen
   float right{0}, up{0};  // lying flat: how far the right and top sides of the screen are raised
   float off{0};           // how far from level, never negative
@@ -151,7 +152,7 @@ class Level {
     this->raw_roll_ = wrap(angle - this->rotation);
     // Turn the screen only when it is clearly held on another edge for a moment, not while it is being tilted or
     // handled. Only the very first reading picks the nearest edge at once.
-    const bool turn = std::fabs(this->raw_roll_) > (this->started_ ? TURN : 45.0f);
+    const bool turn = !this->locked && std::fabs(this->raw_roll_) > (this->started_ ? TURN : 45.0f);
     if (turn && !this->turning_)
       this->turning_at_ = now;
     this->turning_ = turn;

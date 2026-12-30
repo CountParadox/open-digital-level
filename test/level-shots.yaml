@@ -4,6 +4,7 @@ packages:
 
 esphome:
   includes:
+    - test_out.h
     - level_test.h
     - capture.h
   build_flags:
@@ -24,7 +25,7 @@ globals:
 script:
   - id: pose
     mode: queued
-    max_runs: 20
+    max_runs: 30
     parameters: {name: std::string, ax: float, ay: float, az: float}
     then:
       - lambda: |-
@@ -40,23 +41,23 @@ script:
             - delay: 20ms
       - delay: 200ms
       - lambda: |-
-          printf("SHOT_NAME %s\n", name.c_str());
+          test_printf("SHOT_NAME %s\n", name.c_str());
           dump_screen();
       - lvgl.widget.hide: settings
-
-interval:
-  - interval: 90s
-    startup_delay: 12s
+  - id: suite
     then:
       - lambda: |-
           id(imu).stop_poller();
-          id(sound).turn_off();
+          the_level.locked = false;
+          the_level.rotation = 0;  // however it is being held right now
+          id(sound).make_call().set_option("Off").perform();
+          id(auto_rotation).turn_on();
           test_level();
           // How long the menu takes to draw, including sending it to the screen.
           auto timed = [](const char *name) {
             const uint32_t from = micros();
             lv_refr_now(nullptr);
-            printf("TEST BENCH %s %.1f ms\n", name, (micros() - from) / 1000.0f);
+            test_printf("TEST BENCH %s %.1f ms\n", name, (micros() - from) / 1000.0f);
           };
           auto tilt = [](float d) { id(new_reading).execute(9.81f * sinf(d / 57.3f), 9.81f * cosf(d / 57.3f), 0.0f); };
           for (const char *look : {"Classic", "Evangelion"}) {
@@ -71,7 +72,7 @@ interval:
             lv_refr_now(nullptr);
             const uint32_t from = micros();
             for (int i = 0; i < 25; i++) { tilt(20 + i); lv_refr_now(nullptr); }
-            printf("TEST BENCH tilting behind the menu %.1f ms a frame\n", (micros() - from) / 25000.0f);
+            test_printf("TEST BENCH tilting behind the menu %.1f ms a frame\n", (micros() - from) / 25000.0f);
             lv_obj_set_hidden(id(settings), true);
             timed("close menu");
           }
@@ -83,27 +84,49 @@ interval:
           for (int i = 0; i < 100; i++) id(new_reading).execute(0.34f, 9.8f, 0.0f);
           id(ask).execute(1);
           id(ask).execute(1);
-          printf("TEST %s: one shaky tap only asks\n", id(asking) == 1 && !id(zeroing).is_running() ? "ok  " : "FAIL");
+          test_printf("TEST %s: one shaky tap only asks\n", id(asking) == 1 && !id(zeroing).is_running() ? "ok  " : "FAIL");
       - delay: 400ms
       - lambda: |-
           id(ask).execute(1);
-          printf("TEST %s: second tap starts\n", id(asking) == 0 && id(zeroing).is_running() ? "ok  " : "FAIL");
+          test_printf("TEST %s: second tap starts\n", id(asking) == 0 && id(zeroing).is_running() ? "ok  " : "FAIL");
       - delay: 1800ms
       - lambda: |-
-          printf("TEST %s: zero set, and says so\n", the_level.has_zero() && id(notice) && !strcmp(id(notice), "Zero set") ? "ok  " : "FAIL");
+          test_printf("TEST %s: zero set, and says so\n", the_level.has_zero() && id(notice) && !strcmp(id(notice), "Zero set") ? "ok  " : "FAIL");
           id(ask).execute(2);
-          printf("TEST %s: clear asks first\n", the_level.has_zero() && id(asking) == 2 ? "ok  " : "FAIL");
+          test_printf("TEST %s: clear asks first\n", the_level.has_zero() && id(asking) == 2 ? "ok  " : "FAIL");
       - delay: 4300ms
       - lambda: |-
-          printf("TEST %s: gives up after 4 seconds\n", the_level.has_zero() && id(asking) == 0 && !id(notice) ? "ok  " : "FAIL");
+          test_printf("TEST %s: gives up after 4 seconds\n", the_level.has_zero() && id(asking) == 0 && !id(notice) ? "ok  " : "FAIL");
           id(ask).execute(2);
       - delay: 400ms
       - lambda: |-
           id(ask).execute(2);
-          printf("TEST %s: cleared, and says so\n", !the_level.has_zero() && id(notice) && !strcmp(id(notice), "Cleared") ? "ok  " : "FAIL");
+          test_printf("TEST %s: cleared, and says so\n", !the_level.has_zero() && id(notice) && !strcmp(id(notice), "Cleared") ? "ok  " : "FAIL");
           id(ask).execute(2);
-          printf("TEST %s: nothing to clear, so no question\n", id(asking) == 0 ? "ok  " : "FAIL");
+          test_printf("TEST %s: nothing to clear, so no question\n", id(asking) == 0 ? "ok  " : "FAIL");
           id(cleared).stop();
+          id(close_settings).execute();
+          id(press).execute(0);
+      - delay: 250ms
+      - lambda: id(press).execute(0);
+      - delay: 250ms
+      - lambda: |-
+          test_printf("TEST %s: two taps on Sound: Off to Med\n", id(sound).current_option() == "Med" ? "ok  " : "FAIL");
+          id(press).execute(0);
+      - delay: 250ms
+      - lambda: id(press).execute(0);
+      - delay: 250ms
+      - lambda: |-
+          test_printf("TEST %s: two more: back to Off\n", id(sound).current_option() == "Off" ? "ok  " : "FAIL");
+          id(press).execute(4);
+          for (int i = 0; i < 150; i++) id(new_reading).execute(9.8f, 0.0f, 0.0f);
+          test_printf("TEST %s: Rotation locked: stays upright\n", the_level.locked && the_level.rotation == 0 ? "ok  " : "FAIL");
+      - delay: 250ms
+      - lambda: |-
+          id(press).execute(4);
+          id(new_reading).execute(0.0f, 9.8f, 0.0f);
+          test_printf("TEST %s: Rotation back to Auto\n", !the_level.locked ? "ok  " : "FAIL");
+          id(close_settings).execute();
           id(notice) = nullptr;
           id(saved_zero) = id(kept_zero);
       - lambda: |-
@@ -127,3 +150,16 @@ interval:
           id(pose).execute("eva-flat-far", 1.6, -0.8, 9.6);
           id(pose).execute("note-flat", 1.6, -0.8, 9.6);
           id(pose).execute("eva-flat-level", 0, 0, 9.8);
+
+interval:
+  # Once after starting, for USB, and again whenever someone connects over Wi-Fi.
+  - interval: 500ms
+    then:
+      - lambda: |-
+          static bool ran = false, busy = false;
+          if (id(suite).is_running() || id(pose).is_running()) return;
+          if (busy) test_printf("TEST DONE\n");
+          busy = false;
+          if (!test_connected() && (ran || millis() < 12000)) return;
+          ran = busy = true;
+          id(suite).execute();

@@ -11,7 +11,7 @@ Turns an M5Stack Core2 into a digital level, using [ESPHome](https://esphome.io)
 ![Evangelion theme: level, nearly level, lying flat, and the settings](docs/evangelion.png)
 
 - **Lying flat**, face up or face down: a round bubble level for both directions.
-- **Standing on any of its four edges**: a 180-degree level. The screen turns to match once you hold it on another edge for a second, not while you tilt it.
+- **Standing on any of its four edges**: a 180-degree level. The screen turns to match once you hold it on another edge for a second, not while you tilt it. Or lock the rotation in the settings, to measure from one edge only.
 - **Sound and vibration** start 3 degrees from level, speed up as you get closer, and turn solid once you are there.
 - **Side lights** show the state in four steps: red, orange, blue within 3 degrees, green when level.
 - **Steady numbers** in whole degrees, without flicker.
@@ -44,7 +44,7 @@ To use the ESPHome add-on for Home Assistant, copy `open-digital-level.yaml` and
 
 ## Use
 
-Tap the screen for the settings: Sound, Vibration, Lights, Theme, Set zero and Clear zero. Tap **Exit** to go back.
+Tap the screen for the settings: Sound (Off, Low, Med, High), Vibration, Lights, Theme, Rotation, Set zero and Clear zero. Tap **Exit** to go back.
 
 Motion sensors like this one can be a degree or two out. To correct it, hold the Core2 against something you know is level, tap **Set zero**, tap again when it asks "Sure?", and keep still for two seconds. Do this once for each way you use it.
 
@@ -66,7 +66,7 @@ It was designed from M5Stack's drawing and **has not been test-printed yet**. Th
 
 ## Test
 
-`test/level-shots.yaml` is a separate build that checks the level maths on the device and sends screenshots over USB:
+`test/level-shots.yaml` is a separate build that checks the level maths on the device and sends screenshots over USB, or over Wi-Fi if you give its address instead of a port:
 
 ```
 esphome run test/level-shots.yaml --no-logs

@@ -18,12 +18,13 @@ class Beeper {
   }
   /// -1 silent, 0 solid tone, otherwise milliseconds between beeps.
   void set(int period) { this->period_ = period; }
+  /// 0 to 1, as part of the full swing; 0.35 is already loud on this small speaker.
+  void set_volume(float volume) { this->volume_ = volume; }
   /// The amplifier is needed: sound is playing or about to.
   bool busy() const { return this->busy_; }
 
  protected:
   static constexpr int RATE = 16000, CHUNK = RATE / 100;
-  static constexpr float VOLUME = 0.35f;
 
   void run_() {
     int16_t samples[CHUNK];
@@ -42,10 +43,11 @@ class Beeper {
       }
       this->busy_ = true;
       const int length = period * RATE / 1000, beep = std::min(length / 2, RATE * 50 / 1000);
+      const float volume = this->volume_;
       const float step = 6.2831853f * (period == 0 ? 2100 : 1500) / RATE;
       for (int16_t &s : samples) {
         const bool on = period == 0 || (period > 0 && at < beep);
-        loudness += ((on ? VOLUME : 0.0f) - loudness) * 0.02f;
+        loudness += ((on ? volume : 0.0f) - loudness) * 0.02f;
         phase += step;
         if (phase > 6.2831853f)
           phase -= 6.2831853f;
@@ -62,6 +64,7 @@ class Beeper {
 
   esphome::speaker::Speaker *speaker_{nullptr};
   std::atomic<int> period_{-1};
+  std::atomic<float> volume_{0.12f};
   std::atomic<bool> busy_{false};
 };
 
