@@ -62,7 +62,7 @@ The microphone is not used: it shares a pin with the speaker.
 - The screen, USB-C, power button, side lights and speaker stay clear. The reset button and SD slot are underneath, so pull the Core2 out to reach them.
 - **Set zero** once it is fitted, which also corrects for the print.
 
-It was designed from M5Stack's drawing and **has not been test-printed yet**. The STEP file is there if you need to adjust the fit.
+The first print fitted well but did not lock in, so the clip now has a hook that snaps into the square recess in the back of the Core2 for AWS. **The hook has not been test-printed yet.** To take the Core2 out, pull the top of the clip back and lift. The STEP file is there if you need to adjust the fit.
 
 ## Test
 
