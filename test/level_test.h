@@ -1,0 +1,85 @@
+#pragma once
+#include <cstdio>
+#include <string>
+#include "level.h"
+
+/// Hold each made-up position for a second and check what the level makes of it.
+inline void test_level() {
+  struct Case { const char *name; float x, y, z; bool flat; int rotation; float off, right, up; };
+  // Gravity vector points away from the ground: upright = +Y, right edge up = +X, on its back = +Z.
+  auto s = [](float d) { return 9.81f * std::sin(d / 57.29578f); };
+  auto c = [](float d) { return 9.81f * std::cos(d / 57.29578f); };
+  const Case cases[] = {
+      {"upright", 0, 9.81f, 0, false, 0, 0, 0, 0},
+      {"upright, right side 10 up", s(10), c(10), 0, false, 0, 10, 0, 0},
+      {"upright, left side 10 up", s(-10), c(10), 0, false, 0, 10, 0, 0},
+      {"upright 10, leaning back 30", s(10) * .866f, c(10) * .866f, s(30), false, 0, 10, 0, 0},
+      {"50 round, not turned yet", s(50), c(50), 0, false, 0, 50, 0, 0},
+      {"right edge up", 9.81f, 0, 0, false, 90, 0, 0, 0},
+      {"right edge up +5", s(95), c(95), 0, false, 90, 5, 0, 0},
+      {"upside down", 0, -9.81f, 0, false, 180, 0, 0, 0},
+      {"upside down +7", s(187), c(187), 0, false, 180, 7, 0, 0},
+      {"left edge up", -9.81f, 0, 0, false, 270, 0, 0, 0},
+      {"left edge up -3", s(267), c(267), 0, false, 270, 3, 0, 0},
+      {"upright again", 0, 9.81f, 0, false, 0, 0, 0, 0},
+      {"on its back", 0, 0, 9.81f, true, 0, 0, 0, 0},
+      {"on its back, right side 8 up", s(8), 0, c(8), true, 0, 8, 8, 0},
+      {"on its back, top 6 up", 0, s(6), c(6), true, 0, 6, 0, 6},
+      {"face down", 0, 0, -9.81f, true, 0, 0, 0, 0},
+      {"face down, right side 4 up", s(4), 0, -c(4), true, 0, 4, 4, 0},
+      {"right edge up", 9.81f, 0, 0, false, 90, 0, 0, 0},
+      {"on its back, turned 90, right edge 5 up", s(5), 0, c(5), true, 90, 5, 0, 5},
+  };
+  Level l;
+  uint32_t now = 1000;
+  int bad = 0;
+  for (const auto &t : cases) {
+    for (int i = 0; i < 100; i++) l.update(t.x, t.y, t.z, now += 20, false);
+    const bool ok = l.flat == t.flat && l.rotation == t.rotation && std::fabs(l.off - t.off) < 0.1f &&
+                    l.level == (t.off < 0.5f) &&
+                    (!t.flat || (std::fabs(l.right - t.right) < 0.1f && std::fabs(l.up - t.up) < 0.1f));
+    bad += !ok;
+    printf("TEST %s: %s flat=%d rot=%d off=%.2f roll=%.2f right=%.2f up=%.2f\n", ok ? "ok  " : "FAIL", t.name, l.flat,
+           l.rotation, l.off, l.roll, l.right, l.up);
+  }
+  auto check = [&](bool ok, const char *name) { bad += !ok; printf("TEST %s: %s\n", ok ? "ok  " : "FAIL", name); };
+  auto hold = [&](float d, int ms) { for (; ms > 0; ms -= 20) l.update(s(d), c(d), 0, now += 20, false); };
+  hold(5, 1000); check(l.guidance() == -1, "silent at 5 degrees");
+  hold(2.8f, 1000); const int slow = l.guidance();
+  hold(1, 1000); const int fast = l.guidance();
+  check(slow > 550 && fast < 300 && fast > 90, "beeps speed up from 2.8 to 1 degree");
+  hold(0, 1000); check(l.guidance() == 0, "solid when level");
+  hold(0, 60000); check(l.guidance() == 0, "still solid after a minute");
+  hold(2, 60000); check(l.guidance() > 0, "still beeping after a minute at 2 degrees");
+  hold(3, 1000);
+  check(l.set_zero(), "set zero at 3"); hold(3, 200); check(l.off < 0.05f && l.level, "3 degrees now counts as level");
+  hold(0, 1000); check(std::fabs(l.off - 3) < 0.1f, "0 degrees now reads 3");
+  l.clear_zero(); hold(0, 200); check(l.off < 0.05f, "zero cleared");
+  hold(20, 1000); check(!l.set_zero(), "refuses zero at 20 degrees");
+  auto reads = [&](float d, const char *want) {
+    hold(d, 1500);
+    char text[16];
+    l.off_text.print(text, sizeof(text), "");
+    if (std::string(text) != want) printf("TEST reads %s, wanted %s\n", text, want);
+    return std::string(text) == want;
+  };
+  check(reads(12.3f, "12") && reads(12.6f, "12") && reads(13.2f, "13") && reads(12.8f, "13"), "whole degrees far from level");
+  check(reads(0.6f, "0.6") && reads(0.65f, "0.6") && reads(0.3f, "0.3"), "tenths in the last degree");
+  check(reads(1.1f, "1.1") && reads(2.0f, "2") && reads(1.1f, "1"), "no flicker around one degree");
+  hold(20, 1000); const int s0 = l.step; hold(9, 1000); const int s1 = l.step; hold(2, 1000); const int s2 = l.step;
+  hold(0, 1000); check(s0 == 0 && s1 == 1 && s2 == 2 && l.step == 3, "colours: red, orange, blue, green");
+  hold(2.9f, 1000); hold(3.1f, 1000); const int near = l.step; hold(3.5f, 1000);
+  check(near == 2 && l.step == 1, "colour does not flicker at 3 degrees");
+  int changes = 0;
+  std::string last;
+  for (int i = 0; i < 500; i++) {
+    const float wobble = 0.1f * std::sin(i * 1.7f);
+    l.update(s(7.5f + wobble), c(7.5f + wobble), 0, now += 20, false);
+    char text[16];
+    l.off_text.print(text, sizeof(text), "");
+    changes += i > 50 && last != text;
+    last = text;
+  }
+  check(changes == 0, "steady while wobbling around 7.5 degrees");
+  printf("TEST RESULT: %d failed\n", bad);
+}

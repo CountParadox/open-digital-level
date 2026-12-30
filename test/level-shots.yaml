@@ -1,0 +1,60 @@
+# Test build only: checks the level maths, then shows made-up positions and sends screenshots over USB.
+packages:
+  level: !include ../open-digital-level.yaml
+
+esphome:
+  includes:
+    - level_test.h
+    - capture.h
+  build_flags:
+    - -DLV_USE_SNAPSHOT=1
+
+external_components:
+  - source:
+      type: local
+      path: ../core2-lib/components
+
+logger:
+  baud_rate: 921600
+
+script:
+  - id: pose
+    mode: queued
+    max_runs: 20
+    parameters: {name: std::string, ax: float, ay: float, az: float}
+    then:
+      - lambda: |-
+          if (name == "eva-level") id(theme).make_call().set_option("Evangelion").perform();
+          if (name.rfind("set-", 0) == 0) lv_obj_set_hidden(id(settings), false);
+      - repeat:
+          count: 60
+          then:
+            - script.execute: {id: new_reading, ax: !lambda return ax;, ay: !lambda return ay;, az: !lambda return az;}
+            - delay: 20ms
+      - delay: 200ms
+      - lambda: |-
+          printf("SHOT_NAME %s\n", name.c_str());
+          dump_screen();
+      - lvgl.widget.hide: settings
+
+interval:
+  - interval: 90s
+    startup_delay: 12s
+    then:
+      - lambda: |-
+          id(imu).stop_poller();
+          id(sound).turn_off();
+          test_level();
+          id(theme).make_call().set_option("Classic").perform();
+          id(pose).execute("classic-far", 7.0, 6.9, 0);
+          id(pose).execute("set-classic", 0, 9.8, 0);
+          id(pose).execute("eva-level", 0, 9.8, 0);
+          id(pose).execute("eva-near", -0.35, 9.8, 0);
+          id(pose).execute("eva-mid", 1.2, 9.7, 0);
+          id(pose).execute("set-eva", 2.0, 9.5, 0);
+          id(pose).execute("eva-port-far", 9.7, 0.9, 0);
+          id(pose).execute("set-eva-port", 9.7, 0.3, 0);
+          id(pose).execute("eva-port-flat", 0.5, 1.0, 9.7);
+          id(pose).execute("upright", 0, 9.8, 0);
+          id(pose).execute("eva-flat-far", 1.6, -0.8, 9.6);
+          id(pose).execute("eva-flat-level", 0, 0, 9.8);

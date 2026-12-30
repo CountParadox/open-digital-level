@@ -1,0 +1,868 @@
+# M5Stack Core2 as a digital level: a round bubble level lying flat, a 180-degree one on any edge.
+# Beeps (and vibration, if switched on) start 3 degrees from level, speed up, and turn solid once there.
+# The side lights show it too: red, orange, blue (beeping range), green (level).
+# Tap the screen for sound, vibration, lights, theme and "Set zero".
+
+substitutions:
+  timezone: Etc/UTC  # yours, for example Europe/London
+
+esphome:
+  name: core2-level
+  friendly_name: Core2 Level
+  min_version: 2026.12.0
+  includes:
+    - core2-lib/ui/level.h
+    - core2-lib/ui/level_view.h
+    - core2-lib/ui/eva_draw.h
+    - core2-lib/ui/eva_view.h
+    - core2-lib/ui/beeper.h
+  on_boot:
+    - priority: -100
+      then:
+        # Show the clock chip's time straight away, before the network is up.
+        - bm8563.read_time: rtc
+        - lambda: |-
+            App.set_loop_interval(8);
+            std::copy(id(saved_zero).begin(), id(saved_zero).end(), the_level.zero);
+            the_view.attach(id(canvas));
+            the_eva_view.attach(id(canvas));
+            the_eva_view.small = id(eva_small)->get_lv_font();
+            the_eva_view.plate = id(eva_plate)->get_lv_font();
+            the_eva_view.kanji = id(eva_kanji)->get_lv_font();
+            the_beeper.begin(id(amp));
+        - script.execute: draw_battery
+        - script.execute: apply_theme
+
+globals:
+  - id: saved_zero
+    type: std::array<float, 8>
+    restore_value: true
+
+esp32:
+  board: m5stack-core2
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: quad
+  speed: 80MHz
+
+external_components:
+  - source:
+      type: local
+      path: core2-lib/components
+
+logger:
+  logs:
+    # Read 50 times a second.
+    mpu6886: INFO
+    sensor: INFO
+
+# It works on its own, so never restart just because Home Assistant or Wi-Fi is out of reach.
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: !secret core2_api_key
+
+ota:
+  - platform: esphome
+    password: !secret core2_ota_password
+
+wifi:
+  reboot_timeout: 0s
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  on_connect:
+    - script.execute: draw_wifi
+  on_disconnect:
+    - script.execute: draw_wifi
+  # If the network is unreachable, join this one with a phone to enter new details.
+  ap:
+    ssid: Core2 Level Setup
+    password: !secret core2_ap_password
+
+captive_portal:
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  frequency: 400kHz
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO38
+
+# The microphone shares GPIO0 with the speaker, so only one of them can be used.
+i2s_audio:
+  i2s_bclk_pin: GPIO12
+  i2s_lrclk_pin: GPIO0
+
+speaker:
+  - platform: i2s_audio
+    id: amp
+    dac_type: external
+    i2s_dout_pin: GPIO2
+    sample_rate: 16000
+    channel: mono
+    buffer_duration: 60ms
+
+sensor:
+  - platform: mpu6886
+    id: imu
+    update_interval: 20ms
+    accel_x: {id: accel_x, internal: true}
+    accel_y: {id: accel_y, internal: true}
+    accel_z:
+      id: accel_z
+      internal: true
+      on_raw_value:
+        - script.execute:
+            id: new_reading
+            ax: !lambda return id(accel_x).get_raw_state();
+            ay: !lambda return id(accel_y).get_raw_state();
+            az: !lambda return x;
+  - platform: template
+    name: Angle From Level
+    unit_of_measurement: "°"
+    icon: mdi:angle-acute
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: return the_level.off;
+    filters:
+      - delta: 0.2
+  - platform: template
+    id: battery
+    name: Battery
+    unit_of_measurement: "%"
+    device_class: battery
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 15s
+    lambda: return id(power).battery_percent();
+    filters:
+      - sliding_window_moving_average:
+          window_size: 4
+          send_every: 1
+    on_value:
+      - script.execute: draw_battery
+  - platform: template
+    name: Battery Voltage
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 2
+    update_interval: 60s
+    lambda: return id(power).battery_voltage();
+  - platform: wifi_signal
+    id: wifi_dbm
+    name: Wi-Fi Signal
+    update_interval: 10s
+    on_value:
+      - script.execute: draw_wifi
+  - platform: uptime
+    name: Uptime
+    update_interval: 60s
+
+binary_sensor:
+  - platform: template
+    name: Level
+    icon: mdi:spirit-level
+    lambda: return the_level.level;
+  - platform: template
+    name: Charging
+    device_class: battery_charging
+    entity_category: diagnostic
+    lambda: return id(power).is_charging();
+    on_state:
+      - script.execute: draw_battery
+
+switch:
+  - platform: template
+    id: sound
+    name: Sound
+    icon: mdi:volume-high
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_state:
+      - script.execute: draw_settings
+  - platform: template
+    id: vibration
+    name: Vibration
+    icon: mdi:vibrate
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_state:
+      - script.execute: draw_settings
+
+  - platform: template
+    id: lights
+    name: Side Lights
+    icon: mdi:led-strip
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_state:
+      - script.execute: draw_settings
+
+select:
+  - platform: template
+    id: theme
+    name: Theme
+    icon: mdi:palette
+    optimistic: true
+    restore_value: true
+    initial_option: Classic
+    options: [Classic, Evangelion]
+    on_value:
+      - script.execute: apply_theme
+
+button:
+  - platform: template
+    name: Set Zero
+    icon: mdi:target
+    on_press:
+      - script.execute: set_zero
+  - platform: template
+    name: Clear Zero
+    icon: mdi:target-variant
+    on_press:
+      - script.execute: clear_zero
+
+output:
+  - platform: core2_power
+    id: power
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: Screen
+    output: power
+    gamma_correct: 1.0
+    default_transition_length: 250ms
+    restore_mode: RESTORE_AND_ON
+
+  # Ten LEDs along the sides of the base, run by the new_reading script.
+  - platform: esp32_rmt_led_strip
+    id: side_leds
+    internal: true
+    pin: GPIO25
+    num_leds: 10
+    chipset: SK6812
+    channel_colors: GRB
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: M5CORE2
+    update_interval: never
+    auto_clear_enabled: false
+
+touchscreen:
+  - platform: ft63x6
+    id: touch
+    display: lcd
+    # Polled on purpose: touches were not detected when relying on the interrupt pin (GPIO39).
+    update_interval: 20ms
+    on_touch:
+      - script.execute: wake
+
+time:
+  # The clock chip keeps time across restarts; the internet or Home Assistant corrects it.
+  - platform: bm8563
+    id: rtc
+    timezone: ${timezone}
+    update_interval: never
+  - platform: homeassistant
+    timezone: ${timezone}
+    on_time_sync:
+      - bm8563.write_time: rtc
+      - script.execute: draw_clock
+  - platform: sntp
+    id: net_time
+    timezone: ${timezone}
+    on_time_sync:
+      - bm8563.write_time: rtc
+      - script.execute: draw_clock
+    on_time:
+      - seconds: 0
+        then:
+          - script.execute: draw_clock
+
+script:
+  # Runs for every motion reading, 50 times a second.
+  - id: new_reading
+    parameters: {ax: float, ay: float, az: float}
+    then:
+      - lambda: |-
+          static uint32_t motor_at = 0, motor_cycle = 0, drawn_at = 0;
+          static bool motor_on = false, amp_on = false, dimmed = false;
+          const uint32_t now = millis();
+          Level &l = the_level;
+          l.update(ax, ay, az, now, motor_on || (motor_at && now - motor_at < 150));
+
+          // Sound and vibration.
+          const int guide = l.guidance();
+          the_beeper.set(id(sound).state ? guide : -1);
+          if (the_beeper.busy() != amp_on) {
+            amp_on = !amp_on;
+            id(power).set_speaker_power(amp_on);
+          }
+          if (guide <= 0) motor_cycle = now;
+          // The motor needs longer than a beep to be felt.
+          const int cycle = std::max(guide, 160);
+          while (guide > 0 && now - motor_cycle >= (uint32_t) cycle) motor_cycle += cycle;
+          const bool motor = id(vibration).state && (guide == 0 || (guide > 0 && now - motor_cycle < 70));
+          if (motor != motor_on) {
+            motor_on = motor;
+            id(power).set_vibration(motor);
+          }
+          if (motor_on) motor_at = now;
+
+          // Being moved, or within reach of level, counts as being used.
+          if (l.moving(now) || guide >= 0) {
+            lv_display_trigger_activity(nullptr);
+            if (dimmed) id(power).set_idle_scale(1.0f);
+            dimmed = false;
+          } else if (lv_display_get_inactive_time(nullptr) > 60000) {
+            dimmed = true;
+          }
+
+          // Side lights: one plain colour per step, no fading.
+          static int lit = -1;
+          static uint32_t lit_at = 0;
+          static bool again = false;
+          const int want = !id(lights).state ? -1 : l.step + (dimmed ? 4 : 0);
+          auto light_up = [&]() {
+            static const float COLORS[4][3] = {{1, 0, 0}, {1, 0.32f, 0}, {0, 0.2f, 1}, {0, 1, 0.1f}};
+            auto call = id(side_leds).make_call();
+            call.set_state(want >= 0);
+            if (want >= 0) {
+              const float *c = COLORS[want % 4];
+              call.set_rgb(c[0], c[1], c[2]);
+              call.set_brightness(want >= 4 ? 0.15f : 0.6f);
+            }
+            call.set_transition_length(0);
+            call.set_save(false);
+            call.perform();
+          };
+          if (want != lit) {
+            if (lit < 0) id(power).set_base_power(true);  // the LEDs' 5 V supply
+            lit = want;
+            lit_at = now;
+            again = true;
+            light_up();
+          } else if (again && now - lit_at > 60) {
+            // Send it once more, in case the supply was still starting.
+            again = false;
+            if (lit >= 0)
+              static_cast<light::AddressableLight *>(id(side_leds).get_output())->schedule_show();
+            else
+              id(power).set_base_power(false);
+          }
+
+          // Screen.
+          if (l.rotation != (int) id(ui).get_rotation() && id(touch).get_touches().empty())
+            id(ui).set_rotation(l.rotation);
+          const bool portrait = l.rotation % 180 != 0;
+          const bool changed = the_view.update(l, portrait);
+          const bool texts = now - drawn_at >= 100;
+          if (the_eva_view.active) the_eva_view.update(l, portrait, texts, id(zeroing).is_running());
+          if (!changed && !texts) return;
+          drawn_at = now;
+          if (changed) id(arrange).execute(portrait);
+          if (the_eva_view.active) return;
+
+          static char shown[4][24];
+          auto show = [](int slot, lv_obj_t *label, const char *text) {
+            if (strcmp(shown[slot], text) == 0) return;
+            strlcpy(shown[slot], text, sizeof(shown[slot]));
+            lv_label_set_text(label, text);
+          };
+          char text[24];
+          l.off_text.print(text, sizeof(text), "°");
+          show(0, id(big_angle), text);
+          const char *hint = id(zeroing).is_running() ? "Hold still..." : l.level ? "Level"
+                             : l.flat ? "" : l.roll > 0 ? "Right side is high" : "Left side is high";
+          show(1, id(hint_label), hint);
+          if (l.flat) {
+            l.right_text.print(text, sizeof(text), "°");
+            show(2, id(side_angle), text);
+            l.up_text.print(text, sizeof(text), "°");
+            show(3, id(front_angle), text);
+          }
+
+  - id: arrange
+    parameters: {portrait: bool}
+    then:
+      - lambda: |-
+          const bool flat = the_level.flat;
+          const auto color = lv_color_hex(the_view.color());
+          auto *big = id(big_angle), *hint = id(hint_label), *axes = id(axes_box);
+          lv_obj_set_style_text_font(big, (flat ? id(font_medium) : id(font_huge))->get_lv_font(), 0);
+          lv_obj_set_style_text_color(big, color, 0);
+          lv_obj_set_style_text_color(hint, the_level.level ? color : lv_color_hex(0x94A3B8), 0);
+          const bool classic = the_view.active;
+          lv_obj_set_hidden(big, !classic);
+          lv_obj_set_hidden(hint, !classic);
+          lv_obj_set_hidden(axes, !classic || !flat);
+          // Settings: four big switches, then a row of three small buttons. Portrait stacks the switches.
+          lv_obj_t *buttons[] = {id(sound_button), id(vibration_button), id(lights_button), id(theme_button),
+                                 id(zero_button), id(clear_button), id(exit_button)};
+          const int wide = portrait ? 240 : 320;
+          for (int i = 0; i < 7; i++) {
+            const bool small = i >= 4;
+            const int across = small ? 3 : portrait ? 1 : 2, column = small ? i - 4 : i % across, row = small ? 0 : i / across;
+            const int w = (wide - 16 - (across - 1) * 10) / across;
+            lv_obj_set_size(buttons[i], w, small ? 46 : portrait ? 50 : 64);
+            lv_obj_set_pos(buttons[i], 8 + column * (w + 10), small ? (portrait ? 232 : 152) : portrait ? 4 + row * 56 : 4 + row * 72);
+          }
+          if (!flat) {
+            lv_obj_align(big, LV_ALIGN_TOP_MID, 6, portrait ? 178 : 132);
+            lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, portrait ? 268 : 210);
+          } else if (portrait) {
+            lv_obj_align(big, LV_ALIGN_TOP_MID, -56, 258);
+            lv_obj_align(hint, LV_ALIGN_TOP_MID, -58, 299);
+            lv_obj_align(axes, LV_ALIGN_TOP_MID, 58, 262);
+          } else {
+            lv_obj_align(big, LV_ALIGN_TOP_MID, 104, 52);
+            lv_obj_align(hint, LV_ALIGN_TOP_MID, 102, 204);
+            lv_obj_align(axes, LV_ALIGN_TOP_MID, 102, 122);
+          }
+
+  # Wait for the shake of the tap to settle, then take this position as level.
+  - id: set_zero
+    then:
+      - script.execute: zeroing
+      - script.execute: close_settings
+  - id: zeroing
+    mode: restart
+    then:
+      - delay: 1500ms
+      - lambda: |-
+          if (!the_level.set_zero()) {
+            ESP_LOGW("level", "More than 10 degrees off; zero not changed");
+            return;
+          }
+          std::copy(the_level.zero, the_level.zero + 8, id(saved_zero).begin());
+      - script.execute: draw_settings
+  - id: clear_zero
+    then:
+      - lambda: |-
+          the_level.clear_zero();
+          id(saved_zero).fill(0);
+      - script.execute: draw_settings
+
+  - id: open_settings
+    mode: restart
+    then:
+      - lvgl.widget.show: settings
+      - delay: 10s
+      - lvgl.widget.hide: settings
+  - id: close_settings
+    then:
+      - script.stop: open_settings
+      - lvgl.widget.hide: settings
+
+  - id: draw_settings
+    then:
+      - lambda: |-
+          const bool eva = the_eva_view.active;
+          auto paint = [eva](lv_obj_t *button, uint32_t fill, uint32_t text, bool small) {
+            lv_obj_set_style_bg_color(button, lv_color_hex(fill), 0);
+            lv_obj_set_style_radius(button, eva ? 0 : small ? 10 : 14, 0);
+            lv_obj_set_style_border_width(button, eva ? 2 : 0, 0);
+            lv_obj_set_style_border_color(button, lv_color_hex(0xF58A1F), 0);
+            for (int i = 0; i < (small ? 1 : 2); i++) {
+              auto *label = lv_obj_get_child(button, i);
+              const bool title = i == 0 && !small;
+              lv_obj_set_style_text_color(label, lv_color_hex(text), 0);
+              const auto *font = eva ? (title ? id(eva_clock) : id(eva_small)) : title ? id(font_button) : id(font_small);
+              lv_obj_set_style_text_font(label, font->get_lv_font(), 0);
+            }
+          };
+          const uint32_t off = eva ? 0x120A04 : 0x1E2935, on = eva ? 0xF58A1F : 0x0F766E;
+          const uint32_t off_text = eva ? 0xF58A1F : 0xF8FAFC, on_text = eva ? 0x0A0303 : 0xF8FAFC;
+          auto paint_switch = [&](lv_obj_t *button, lv_obj_t *state, bool lit) {
+            paint(button, lit ? on : off, lit ? on_text : off_text, false);
+            lv_label_set_text(state, lit ? "On" : "Off");
+          };
+          paint_switch(id(sound_button), id(sound_state), id(sound).state);
+          paint_switch(id(vibration_button), id(vibration_state), id(vibration).state);
+          paint_switch(id(lights_button), id(lights_state), id(lights).state);
+          paint(id(theme_button), off, off_text, false);
+          paint(id(zero_button), off, off_text, true);
+          paint(id(clear_button), off, the_level.has_zero() ? off_text : 0x64748B, true);
+          // Unlike the others, so it is easy to find.
+          paint(id(exit_button), eva ? 0xFF2A1A : 0xE2E8F0, eva ? 0x0A0303 : 0x0B0F14, true);
+          lv_label_set_text(id(theme_state), eva ? "Evangelion" : "Classic");
+          lv_obj_set_style_bg_color(id(settings), lv_color_hex(eva ? 0x000000 : 0x0B0F14), 0);
+
+  - id: apply_theme
+    then:
+      - lambda: |-
+          const bool eva = id(theme).current_option() == "Evangelion";
+          the_view.active = !eva;
+          the_eva_view.active = eva;
+          if (!eva) the_eva_view.sleep();
+          const auto accent = lv_color_hex(0xF58A1F);
+          lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(eva ? 0x000000 : 0x0B0F14), 0);
+          lv_obj_set_style_text_font(id(clock_label), (eva ? id(eva_clock) : id(font_clock))->get_lv_font(), 0);
+          lv_obj_set_style_text_font(id(date_label), (eva ? id(eva_small) : id(font_small))->get_lv_font(), 0);
+          lv_obj_set_style_text_font(id(battery_label), (eva ? id(eva_small) : id(font_small))->get_lv_font(), 0);
+          lv_obj_set_style_text_color(id(clock_label), eva ? accent : lv_color_hex(0xF8FAFC), 0);
+          lv_obj_set_style_text_color(id(date_label), eva ? accent : lv_color_hex(0x94A3B8), 0);
+          lv_obj_set_style_text_color(id(battery_label), eva ? accent : lv_color_hex(0xCBD5E1), 0);
+          lv_obj_set_style_text_color(id(wifi_icon), eva ? accent : lv_color_hex(0xCBD5E1), 0);
+          lv_obj_invalidate(lv_screen_active());
+          id(arrange).execute(the_level.rotation % 180 != 0);
+      - script.execute: draw_clock
+      - script.execute: draw_settings
+
+  - id: draw_clock
+    then:
+      - lambda: |-
+          auto now = id(net_time).now();
+          if (!now.is_valid()) return;
+          lv_label_set_text(id(clock_label), now.strftime("%H:%M").c_str());
+          std::string date = now.strftime("%a %d %b");
+          if (the_eva_view.active)
+            for (char &c : date) c = toupper(c);
+          lv_label_set_text(id(date_label), date.c_str());
+
+  # Only shown while connected.
+  - id: draw_wifi
+    then:
+      - lambda: |-
+          const bool wifi = wifi::global_wifi_component->is_connected();
+          const float dbm = id(wifi_dbm).state;
+          lv_obj_set_hidden(id(wifi_icon), !wifi);
+          lv_label_set_text(id(wifi_icon), dbm >= -55 ? "\U000F0928" : dbm >= -67 ? "\U000F0925"
+                                           : dbm >= -75 ? "\U000F0922" : "\U000F091F");
+
+  - id: draw_battery
+    then:
+      - lambda: |-
+          const float pct = id(battery).state;
+          const bool charging = id(power).is_charging();
+          if (std::isnan(pct)) {
+            lv_label_set_text(id(battery_icon), "\U000F0091");
+            lv_label_set_text(id(battery_label), "--");
+            return;
+          }
+          const char *icon = charging ? "\U000F0084" : pct >= 85 ? "\U000F0079" : pct >= 60 ? "\U000F0080"
+                             : pct >= 35 ? "\U000F007D" : pct >= 15 ? "\U000F007B" : "\U000F007A";
+          lv_label_set_text(id(battery_icon), icon);
+          lv_obj_set_style_text_color(id(battery_icon),
+                                      lv_color_hex(charging ? 0x34D399 : pct < 15 ? 0xF87171 : 0xCBD5E1), 0);
+          lv_label_set_text_fmt(id(battery_label), "%d%%", (int) lroundf(pct));
+
+  - id: wake
+    then:
+      - lambda: id(power).set_idle_scale(1.0f);
+      # Home Assistant may have switched the screen off; a tap brings it back.
+      - if:
+          condition:
+            light.is_off: backlight
+          then:
+            - light.turn_on: backlight
+
+font:
+  # Evangelion theme.
+  - file: "gfonts://Barlow+Condensed@700"
+    id: eva_clock
+    size: 24
+    bpp: 4
+  - file: "gfonts://Barlow+Condensed@600"
+    id: eva_small
+    size: 17
+    bpp: 4
+  - file: "gfonts://Barlow+Condensed@700"
+    id: eva_plate
+    size: 20
+    bpp: 4
+    glyphs: " .0123456789°ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  - file: "gfonts://Noto+Serif+JP@900"
+    id: eva_kanji
+    size: 17
+    bpp: 4
+    glyphs: "水平偏差傾斜"
+  # Classic theme.
+  - file: "gfonts://Outfit@600"
+    id: font_huge
+    size: 66
+    bpp: 4
+    glyphs: "0123456789.°"
+  - file: "gfonts://Outfit@600"
+    id: font_medium
+    size: 42
+    bpp: 4
+    glyphs: "0123456789.°"
+  - file: "gfonts://Outfit@600"
+    id: font_clock
+    size: 22
+    bpp: 4
+  - file: "gfonts://Outfit@600"
+    id: font_button
+    size: 18
+    bpp: 4
+  - file: "gfonts://Outfit@400"
+    id: font_small
+    size: 14
+    bpp: 4
+    glyphsets: GF_Latin_Kernel
+    glyphs: "°"
+  - file: "https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: font_status
+    size: 20
+    bpp: 4
+    glyphs:
+      - "\U000F091F"  # wifi-strength-1
+      - "\U000F0922"  # wifi-strength-2
+      - "\U000F0925"  # wifi-strength-3
+      - "\U000F0928"  # wifi-strength-4
+      - "\U000F0079"  # battery
+      - "\U000F007A"  # battery-10
+      - "\U000F007B"  # battery-20
+      - "\U000F007D"  # battery-40
+      - "\U000F0080"  # battery-70
+      - "\U000F0084"  # battery-charging
+      - "\U000F0091"  # battery-unknown
+
+lvgl:
+  id: ui
+  displays: lcd
+  # Allows turning the screen while running; touches are turned to match.
+  rotation: 0
+  touchscreens: touch
+  buffer_size: 25%
+  default_font: font_small
+  # Unmoved and untouched for 60 s: 20% of the brightness set in Home Assistant. Never off.
+  on_idle:
+    - timeout: 60s
+      then:
+        - lambda: id(power).set_idle_scale(0.2f);
+  pages:
+    - id: main_page
+      bg_color: 0x0B0F14
+      bg_opa: COVER
+      scrollable: false
+      widgets:
+        # The level itself is drawn here by level_view.h.
+        - obj:
+            id: canvas
+            width: 100%
+            height: 100%
+            radius: 0
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: true
+            on_click:
+              - script.execute: open_settings
+        - label:
+            id: clock_label
+            x: 10
+            y: 4
+            text_font: font_clock
+            text_color: 0xF8FAFC
+            text: "--:--"
+        - label:
+            id: date_label
+            x: 71
+            y: 11
+            text_color: 0x94A3B8
+            text: ""
+        - label:
+            id: wifi_icon
+            hidden: true
+            align: TOP_RIGHT
+            x: -62
+            y: 8
+            text_font: font_status
+            text_color: 0xCBD5E1
+            text: "\U000F0928"
+        - label:
+            id: battery_icon
+            align: TOP_RIGHT
+            x: -42
+            y: 8
+            text_font: font_status
+            text_color: 0xCBD5E1
+            text: "\U000F0091"
+        - label:
+            id: battery_label
+            align: TOP_RIGHT
+            x: -8
+            y: 11
+            text_color: 0xCBD5E1
+            text: "--"
+        - label:
+            id: big_angle
+            text_font: font_huge
+            text_color: 0xF8FAFC
+            text: ""
+        - label:
+            id: hint_label
+            text_color: 0x94A3B8
+            text: ""
+        # Lying flat: the two directions separately.
+        - obj:
+            id: axes_box
+            hidden: true
+            width: 108
+            height: 56
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 6, y: 5, text_color: 0x94A3B8, text: "Side"}
+              - label: {x: 6, y: 34, text_color: 0x94A3B8, text: "Front"}
+              - label: {id: side_angle, align: TOP_RIGHT, x: -2, y: 0, text_font: font_clock, text_color: 0xF8FAFC, text: ""}
+              - label: {id: front_angle, align: TOP_RIGHT, x: -2, y: 29, text_font: font_clock, text_color: 0xF8FAFC, text: ""}
+        - obj:
+            id: settings
+            hidden: true
+            y: 36
+            width: 100%
+            height: 100%
+            radius: 0
+            bg_color: 0x0B0F14
+            bg_opa: COVER
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            # Swallows taps between the buttons, so a near miss does nothing.
+            clickable: true
+            widgets:
+              - button:
+                  id: sound_button
+                  radius: 14
+                  bg_color: 0x1E2935
+                  shadow_width: 0
+                  on_click:
+                    - switch.toggle: sound
+                    - script.execute: open_settings
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: -11
+                        text_font: font_button
+                        text_color: 0xF8FAFC
+                        text: "Sound"
+                    - label:
+                        id: sound_state
+                        align: CENTER
+                        y: 13
+                        text_color: 0xCBD5E1
+                        text: "On"
+              - button:
+                  id: vibration_button
+                  radius: 14
+                  bg_color: 0x1E2935
+                  shadow_width: 0
+                  on_click:
+                    - switch.toggle: vibration
+                    - script.execute: open_settings
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: -11
+                        text_font: font_button
+                        text_color: 0xF8FAFC
+                        text: "Vibration"
+                    - label:
+                        id: vibration_state
+                        align: CENTER
+                        y: 13
+                        text_color: 0xCBD5E1
+                        text: "Off"
+              - button:
+                  id: lights_button
+                  radius: 14
+                  bg_color: 0x1E2935
+                  shadow_width: 0
+                  on_click:
+                    - switch.toggle: lights
+                    - script.execute: open_settings
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: -11
+                        text_font: font_button
+                        text_color: 0xF8FAFC
+                        text: "Lights"
+                    - label:
+                        id: lights_state
+                        align: CENTER
+                        y: 13
+                        text_color: 0xCBD5E1
+                        text: "Off"
+              - button:
+                  id: theme_button
+                  radius: 14
+                  bg_color: 0x1E2935
+                  shadow_width: 0
+                  on_click:
+                    - select.next: theme
+                    - script.execute: open_settings
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: -11
+                        text_font: font_button
+                        text_color: 0xF8FAFC
+                        text: "Theme"
+                    - label:
+                        id: theme_state
+                        align: CENTER
+                        y: 13
+                        text_color: 0xCBD5E1
+                        text: "Classic"
+              - button:
+                  id: zero_button
+                  radius: 10
+                  bg_color: 0x1E2935
+                  shadow_width: 0
+                  on_click:
+                    - script.execute: set_zero
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text_font: font_small
+                        text_color: 0xF8FAFC
+                        text: "Set zero"
+              - button:
+                  id: clear_button
+                  radius: 10
+                  bg_color: 0x1E2935
+                  shadow_width: 0
+                  on_click:
+                    - script.execute: clear_zero
+                    - script.execute: open_settings
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text_font: font_small
+                        text_color: 0xF8FAFC
+                        text: "Clear zero"
+              - button:
+                  id: exit_button
+                  radius: 10
+                  bg_color: 0x1E2935
+                  shadow_width: 0
+                  on_click:
+                    - script.execute: close_settings
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text_font: font_small
+                        text_color: 0xF8FAFC
+                        text: "Exit"
