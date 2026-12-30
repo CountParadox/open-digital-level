@@ -1,5 +1,6 @@
 #pragma once
 // The level in the Evangelion theme.
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include "eva_draw.h"
@@ -20,7 +21,8 @@ class EvaView {
   }
 
   /// Redraw only what changed. texts: also refresh the numbers, which would be unreadable at full speed.
-  void update(const Level &l, bool portrait, bool texts, bool zeroing) {
+  /// notice: a short message to show in place of the status, or null.
+  void update(const Level &l, bool portrait, bool texts, const char *notice) {
     const int state = l.step;
     const bool all = !this->ready_ || !this->was_active_ || l.flat != this->flat_ || portrait != this->portrait_ || state != this->state_;
     this->ready_ = this->was_active_ = true;
@@ -69,9 +71,10 @@ class EvaView {
     l.off_text.print(number, sizeof(number), "");
     l.right_text.print(side, sizeof(side), "°");
     l.up_text.print(front, sizeof(front), "°");
-    snprintf(status, sizeof(status), "%s", zeroing ? "HOLD STILL" : state == 3 ? "LEVEL"
+    snprintf(status, sizeof(status), "%s", notice ? notice : state == 3 ? "LEVEL"
              : l.flat ? (state ? "DRIFT" : "TILT") : l.roll > 0 ? "RIGHT HIGH" : "LEFT HIGH");
-    this->zeroing_ = zeroing;
+    for (char *c = status; *c; c++) *c = std::toupper((unsigned char) *c);
+    this->notice_ = notice != nullptr;
     if (strcmp(number, this->number_) || strcmp(side, this->side_) || strcmp(front, this->front_) ||
         strcmp(status, this->status_)) {
       strcpy(this->number_, number); strcpy(this->side_, side); strcpy(this->front_, front); strcpy(this->status_, status);
@@ -123,7 +126,7 @@ class EvaView {
     eva::box(layer, x1, y, x2, y + 27, filled ? color : 0x080604, color, 2);
     const uint32_t ink = filled ? 0x0A0303 : color;
     const int height = lv_font_get_line_height(this->plate), kanji_height = lv_font_get_line_height(this->kanji);
-    const char *extra = this->zeroing_ ? "" : this->state_ == 3 ? "水平" : this->state_ ? "偏差" : "傾斜";
+    const char *extra = this->notice_ ? "" : this->state_ == 3 ? "水平" : this->state_ ? "偏差" : "傾斜";
     const int extra_width = *extra ? 42 : 0, x = (x1 + x2 - eva::text_width(this->status_, this->plate) - extra_width) / 2;
     eva::text(layer, this->status_, this->plate, x, y + 14 - height / 2, x2, LV_TEXT_ALIGN_LEFT, ink);
     if (*extra)
@@ -179,6 +182,10 @@ class EvaView {
     eva::box(layer, x1, y1, x2, y2, -1, eva::ORANGE, 1);
     eva::hexagon(layer, this->x_, this->y_, 13, color, eva::CREAM, 2);
     eva::hexagon(layer, this->cx_, this->cy_, 19, -1, eva::GREEN, 2);
+    if (this->portrait_ && this->notice_) {  // no room for the status next to the numbers
+      this->status_at_(layer, 20, 273, 219, color);
+      return;
+    }
     if (this->portrait_) {
       this->number_at_(layer, 62, 266, 40, color, ghost);
       this->axis_(layer, "SIDE", this->side_, 134, 262, 234);
@@ -201,7 +208,7 @@ class EvaView {
   lv_obj_t *canvas_{nullptr};
   bool ready_{false}, was_active_{false}, flat_{false}, portrait_{false};
   int state_{0}, cx_{0}, cy_{0}, radius_{0}, x_{0}, y_{0}, block_{0};
-  bool zeroing_{false};
+  bool notice_{false};
   float needle_{0};
   char number_[8]{}, side_[12]{}, front_[12]{}, status_[40]{};
 };

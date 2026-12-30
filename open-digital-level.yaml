@@ -34,6 +34,12 @@ esphome:
         - script.execute: apply_theme
 
 globals:
+  - id: asking  # which button waits for a second tap: 0 none, 1 Set zero, 2 Clear zero
+    type: int
+    initial_value: '0'
+  - id: notice  # a short message in place of the hint, or null
+    type: const char *
+    initial_value: nullptr
   - id: saved_zero
     type: std::array<float, 8>
     restore_value: true
@@ -43,6 +49,9 @@ esp32:
   flash_size: 16MB
   framework:
     type: esp-idf
+    advanced:
+      compiler_optimization: PERF  # draws faster than the default, SIZE
+  flash_frequency: 80MHz  # also needed for the PSRAM to run at 80 MHz
 
 psram:
   mode: quad
@@ -259,6 +268,7 @@ display:
   - platform: mipi_spi
     id: lcd
     model: M5CORE2
+    pixel_mode: 16bit  # a third less to send than the default, 18 bits
     update_interval: never
     auto_clear_enabled: false
 
@@ -369,9 +379,16 @@ script:
           if (l.rotation != (int) id(ui).get_rotation() && id(touch).get_touches().empty())
             id(ui).set_rotation(l.rotation);
           const bool portrait = l.rotation % 180 != 0;
+          // While the settings are open, leave the level behind them alone: drawing it would slow down the buttons.
+          static bool menu_portrait = false, menu_eva = false;
+          if (!lv_obj_has_flag(id(settings), LV_OBJ_FLAG_HIDDEN) && portrait == menu_portrait &&
+              the_eva_view.active == menu_eva)
+            return;
+          menu_portrait = portrait;
+          menu_eva = the_eva_view.active;
           const bool changed = the_view.update(l, portrait);
           const bool texts = now - drawn_at >= 100;
-          if (the_eva_view.active) the_eva_view.update(l, portrait, texts, id(zeroing).is_running());
+          if (the_eva_view.active) the_eva_view.update(l, portrait, texts, id(notice));
           if (!changed && !texts) return;
           drawn_at = now;
           if (changed) id(arrange).execute(portrait);
@@ -386,7 +403,7 @@ script:
           char text[24];
           l.off_text.print(text, sizeof(text), "°");
           show(0, id(big_angle), text);
-          const char *hint = id(zeroing).is_running() ? "Hold still..." : l.level ? "Level"
+          const char *hint = id(notice) ? id(notice) : l.level ? "Level"
                              : l.flat ? "" : l.roll > 0 ? "Right side is high" : "Left side is high";
           show(1, id(hint_label), hint);
           if (l.flat) {
@@ -437,26 +454,77 @@ script:
   # Wait for the shake of the tap to settle, then take this position as level.
   - id: set_zero
     then:
+      - script.stop: cleared
       - script.execute: zeroing
       - script.execute: close_settings
   - id: zeroing
     mode: restart
     then:
+      - lambda: id(notice) = "Hold still";
       - delay: 1500ms
       - lambda: |-
-          if (!the_level.set_zero()) {
+          if (the_level.set_zero()) {
+            std::copy(the_level.zero, the_level.zero + 8, id(saved_zero).begin());
+            id(notice) = "Zero set";
+          } else {
             ESP_LOGW("level", "More than 10 degrees off; zero not changed");
-            return;
+            id(notice) = "Too far off";
           }
-          std::copy(the_level.zero, the_level.zero + 8, id(saved_zero).begin());
       - script.execute: draw_settings
+      - delay: 2s
+      - lambda: id(notice) = nullptr;
   - id: clear_zero
     then:
       - lambda: |-
           the_level.clear_zero();
           id(saved_zero).fill(0);
+      - script.stop: zeroing
+      - script.execute: cleared
+      - script.execute: close_settings
+  - id: cleared
+    mode: restart
+    then:
+      - lambda: id(notice) = "Cleared";
+      - delay: 2s
+      - lambda: id(notice) = nullptr;
+
+  # Set zero and Clear zero ask first: the button says "Sure?" and waits 4 seconds for a second tap.
+  - id: ask
+    parameters: {which: int}
+    then:
+      - lambda: |-
+          static uint32_t asked_at = 0;
+          if (which == 2 && !the_level.has_zero()) return;  // nothing to clear
+          if (id(asking) != which) {
+            id(asking) = which;
+            asked_at = millis();
+            id(draw_settings).execute();
+            id(open_settings).execute();  // keeps the menu open for longer
+            id(stop_asking).execute();
+          } else if (millis() - asked_at > 300) {  // not one shaky tap
+            if (which == 1) id(set_zero).execute();
+            else id(clear_zero).execute();
+          }
+  - id: stop_asking
+    mode: restart
+    then:
+      - delay: 4s
+      - lambda: id(asking) = 0;
       - script.execute: draw_settings
 
+  # A big button in the settings: 0 sound, 1 vibration, 2 lights, 3 theme. Acts as soon as it is touched.
+  - id: press
+    parameters: {which: int}
+    then:
+      - lambda: |-
+          static uint32_t last = 0;
+          if (millis() - last < 200) return;  // the same touch, lost for a moment
+          last = millis();
+          if (which == 0) id(sound).toggle();
+          if (which == 1) id(vibration).toggle();
+          if (which == 2) id(lights).toggle();
+          if (which == 3) id(theme).make_call().select_next(true).perform();
+      - script.execute: open_settings
   - id: open_settings
     mode: restart
     then:
@@ -466,14 +534,27 @@ script:
   - id: close_settings
     then:
       - script.stop: open_settings
+      - script.stop: stop_asking
       - lvgl.widget.hide: settings
+      - lambda: id(asking) = 0;
+      - script.execute: draw_settings
 
   - id: draw_settings
     then:
       - lambda: |-
           const bool eva = the_eva_view.active;
+          // Only touch the buttons that look different now: every change here means drawing that button again.
+          static struct { lv_obj_t *button; uint32_t fill, text; int eva; } looks[7]{};
           auto paint = [eva](lv_obj_t *button, uint32_t fill, uint32_t text, bool small) {
+            auto *look = looks;
+            while (look->button && look->button != button) look++;
+            if (look->button && look->fill == fill && look->text == text && look->eva == eva) return;
+            *look = {button, fill, text, eva};
             lv_obj_set_style_bg_color(button, lv_color_hex(fill), 0);
+            // Lighter under a finger, or darker if it is already light.
+            const bool light = lv_color_brightness(lv_color_hex(fill)) > 200;
+            lv_obj_set_style_bg_color(button, lv_color_mix(light ? lv_color_black() : lv_color_white(), lv_color_hex(fill), 90),
+                                      LV_STATE_PRESSED);
             lv_obj_set_style_radius(button, eva ? 0 : small ? 10 : 14, 0);
             lv_obj_set_style_border_width(button, eva ? 2 : 0, 0);
             lv_obj_set_style_border_color(button, lv_color_hex(0xF58A1F), 0);
@@ -487,20 +568,30 @@ script:
           };
           const uint32_t off = eva ? 0x120A04 : 0x1E2935, on = eva ? 0xF58A1F : 0x0F766E;
           const uint32_t off_text = eva ? 0xF58A1F : 0xF8FAFC, on_text = eva ? 0x0A0303 : 0xF8FAFC;
+          auto put = [](lv_obj_t *label, const char *text) {
+            if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
+          };
           auto paint_switch = [&](lv_obj_t *button, lv_obj_t *state, bool lit) {
             paint(button, lit ? on : off, lit ? on_text : off_text, false);
-            lv_label_set_text(state, lit ? "On" : "Off");
+            put(state, lit ? "On" : "Off");
           };
           paint_switch(id(sound_button), id(sound_state), id(sound).state);
           paint_switch(id(vibration_button), id(vibration_state), id(vibration).state);
           paint_switch(id(lights_button), id(lights_state), id(lights).state);
           paint(id(theme_button), off, off_text, false);
-          paint(id(zero_button), off, off_text, true);
-          paint(id(clear_button), off, the_level.has_zero() ? off_text : 0x64748B, true);
+          auto paint_ask = [&](lv_obj_t *button, int which, const char *name, uint32_t text) {
+            const bool sure = id(asking) == which;
+            paint(button, sure ? (eva ? on : 0xFBBF24) : off, sure ? 0x0A0303 : text, true);
+            put(lv_obj_get_child(button, 0), sure ? "Sure?" : name);
+          };
+          paint_ask(id(zero_button), 1, "Set zero", off_text);
+          paint_ask(id(clear_button), 2, "Clear zero", the_level.has_zero() ? off_text : 0x64748B);
           // Unlike the others, so it is easy to find.
           paint(id(exit_button), eva ? 0xFF2A1A : 0xE2E8F0, eva ? 0x0A0303 : 0x0B0F14, true);
-          lv_label_set_text(id(theme_state), eva ? "Evangelion" : "Classic");
-          lv_obj_set_style_bg_color(id(settings), lv_color_hex(eva ? 0x000000 : 0x0B0F14), 0);
+          put(id(theme_state), eva ? "Evangelion" : "Classic");
+          static int background = -1;
+          if (background != eva) lv_obj_set_style_bg_color(id(settings), lv_color_hex(eva ? 0x000000 : 0x0B0F14), 0);
+          background = eva;
 
   - id: apply_theme
     then:
@@ -663,7 +754,7 @@ lvgl:
             pad_all: 0
             scrollable: false
             clickable: true
-            on_click:
+            on_press:
               - script.execute: open_settings
         - label:
             id: clock_label
@@ -747,9 +838,8 @@ lvgl:
                   radius: 14
                   bg_color: 0x1E2935
                   shadow_width: 0
-                  on_click:
-                    - switch.toggle: sound
-                    - script.execute: open_settings
+                  on_press:
+                    - script.execute: {id: press, which: 0}
                   widgets:
                     - label:
                         align: CENTER
@@ -768,9 +858,8 @@ lvgl:
                   radius: 14
                   bg_color: 0x1E2935
                   shadow_width: 0
-                  on_click:
-                    - switch.toggle: vibration
-                    - script.execute: open_settings
+                  on_press:
+                    - script.execute: {id: press, which: 1}
                   widgets:
                     - label:
                         align: CENTER
@@ -789,9 +878,8 @@ lvgl:
                   radius: 14
                   bg_color: 0x1E2935
                   shadow_width: 0
-                  on_click:
-                    - switch.toggle: lights
-                    - script.execute: open_settings
+                  on_press:
+                    - script.execute: {id: press, which: 2}
                   widgets:
                     - label:
                         align: CENTER
@@ -810,9 +898,8 @@ lvgl:
                   radius: 14
                   bg_color: 0x1E2935
                   shadow_width: 0
-                  on_click:
-                    - select.next: theme
-                    - script.execute: open_settings
+                  on_press:
+                    - script.execute: {id: press, which: 3}
                   widgets:
                     - label:
                         align: CENTER
@@ -832,7 +919,7 @@ lvgl:
                   bg_color: 0x1E2935
                   shadow_width: 0
                   on_click:
-                    - script.execute: set_zero
+                    - script.execute: {id: ask, which: 1}
                   widgets:
                     - label:
                         align: CENTER
@@ -845,8 +932,7 @@ lvgl:
                   bg_color: 0x1E2935
                   shadow_width: 0
                   on_click:
-                    - script.execute: clear_zero
-                    - script.execute: open_settings
+                    - script.execute: {id: ask, which: 2}
                   widgets:
                     - label:
                         align: CENTER

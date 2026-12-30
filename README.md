@@ -8,7 +8,7 @@ Turns an M5Stack Core2 into a digital level, using [ESPHome](https://esphome.io)
 - **Standing on any of its four edges**: a 180-degree level. The screen turns to match.
 - **Sound and vibration** start 3 degrees from level, speed up as you get closer, and turn solid once you are there.
 - **Side lights** show the state in four steps: red, orange, blue within 3 degrees, green when level.
-- **Steady numbers**: whole degrees, then tenths within the last degree.
+- **Steady numbers** in whole degrees, without flicker.
 - **Set zero** to correct the sensor, separately for each edge and for lying flat.
 - **Two themes**: Classic and Evangelion.
 - Time, date, battery and Wi-Fi along the top.
@@ -40,7 +40,7 @@ To use the ESPHome add-on for Home Assistant, copy `open-digital-level.yaml` and
 
 Tap the screen for the settings: Sound, Vibration, Lights, Theme, Set zero and Clear zero. Tap **Exit** to go back.
 
-Motion sensors like this one can be a degree or two out. To correct it, hold the Core2 against something you know is level, tap **Set zero** and keep still for two seconds. Do this once for each way you use it.
+Motion sensors like this one can be a degree or two out. To correct it, hold the Core2 against something you know is level, tap **Set zero**, tap again when it asks "Sure?", and keep still for two seconds. Do this once for each way you use it.
 
 To check a surface without knowing it is level, read the angle, turn the Core2 around on the same spot, and read it again. If the two differ, the error is half the difference.
 

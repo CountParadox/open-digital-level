@@ -17,6 +17,10 @@ external_components:
 logger:
   baud_rate: 921600
 
+globals:
+  - id: kept_zero
+    type: std::array<float, 8>
+
 script:
   - id: pose
     mode: queued
@@ -26,6 +30,9 @@ script:
       - lambda: |-
           if (name == "eva-level") id(theme).make_call().set_option("Evangelion").perform();
           if (name.rfind("set-", 0) == 0) lv_obj_set_hidden(id(settings), false);
+          id(asking) = name.find("sure") != std::string::npos ? 1 : 0;
+          id(notice) = name.rfind("note-", 0) == 0 ? "Too far off" : nullptr;
+          id(draw_settings).execute();
       - repeat:
           count: 60
           then:
@@ -45,16 +52,75 @@ interval:
           id(imu).stop_poller();
           id(sound).turn_off();
           test_level();
+          // How long the menu takes to draw, including sending it to the screen.
+          auto timed = [](const char *name) {
+            const uint32_t from = micros();
+            lv_refr_now(nullptr);
+            printf("TEST BENCH %s %.1f ms\n", name, (micros() - from) / 1000.0f);
+          };
+          auto tilt = [](float d) { id(new_reading).execute(9.81f * sinf(d / 57.3f), 9.81f * cosf(d / 57.3f), 0.0f); };
+          for (const char *look : {"Classic", "Evangelion"}) {
+            id(theme).make_call().set_option(look).perform();
+            for (int i = 0; i < 60; i++) tilt(20);
+            timed(look);
+            lv_obj_set_hidden(id(settings), false);
+            timed("open menu");
+            id(vibration).toggle();
+            timed("tap a switch");
+            id(vibration).toggle();
+            lv_refr_now(nullptr);
+            const uint32_t from = micros();
+            for (int i = 0; i < 25; i++) { tilt(20 + i); lv_refr_now(nullptr); }
+            printf("TEST BENCH tilting behind the menu %.1f ms a frame\n", (micros() - from) / 25000.0f);
+            lv_obj_set_hidden(id(settings), true);
+            timed("close menu");
+          }
           id(theme).make_call().set_option("Classic").perform();
+      # Set zero and Clear zero, as if tapped. The device's own saved zero is put back afterwards.
+      - lambda: |-
+          id(kept_zero) = id(saved_zero);
+          the_level.clear_zero();
+          for (int i = 0; i < 100; i++) id(new_reading).execute(0.34f, 9.8f, 0.0f);
+          id(ask).execute(1);
+          id(ask).execute(1);
+          printf("TEST %s: one shaky tap only asks\n", id(asking) == 1 && !id(zeroing).is_running() ? "ok  " : "FAIL");
+      - delay: 400ms
+      - lambda: |-
+          id(ask).execute(1);
+          printf("TEST %s: second tap starts\n", id(asking) == 0 && id(zeroing).is_running() ? "ok  " : "FAIL");
+      - delay: 1800ms
+      - lambda: |-
+          printf("TEST %s: zero set, and says so\n", the_level.has_zero() && id(notice) && !strcmp(id(notice), "Zero set") ? "ok  " : "FAIL");
+          id(ask).execute(2);
+          printf("TEST %s: clear asks first\n", the_level.has_zero() && id(asking) == 2 ? "ok  " : "FAIL");
+      - delay: 4300ms
+      - lambda: |-
+          printf("TEST %s: gives up after 4 seconds\n", the_level.has_zero() && id(asking) == 0 && !id(notice) ? "ok  " : "FAIL");
+          id(ask).execute(2);
+      - delay: 400ms
+      - lambda: |-
+          id(ask).execute(2);
+          printf("TEST %s: cleared, and says so\n", !the_level.has_zero() && id(notice) && !strcmp(id(notice), "Cleared") ? "ok  " : "FAIL");
+          id(ask).execute(2);
+          printf("TEST %s: nothing to clear, so no question\n", id(asking) == 0 ? "ok  " : "FAIL");
+          id(cleared).stop();
+          id(notice) = nullptr;
+          id(saved_zero) = id(kept_zero);
+      - lambda: |-
           id(pose).execute("classic-far", 7.0, 6.9, 0);
           id(pose).execute("set-classic", 0, 9.8, 0);
+          id(pose).execute("set-sure", 0, 9.8, 0);
+          id(pose).execute("note-classic", 2.0, 9.6, 0);
           id(pose).execute("eva-level", 0, 9.8, 0);
           id(pose).execute("eva-near", -0.35, 9.8, 0);
           id(pose).execute("eva-mid", 1.2, 9.7, 0);
           id(pose).execute("set-eva", 2.0, 9.5, 0);
           id(pose).execute("eva-port-far", 9.7, 0.9, 0);
           id(pose).execute("set-eva-port", 9.7, 0.3, 0);
+          id(pose).execute("set-sure-port", 9.7, 0.3, 0);
           id(pose).execute("eva-port-flat", 0.5, 1.0, 9.7);
+          id(pose).execute("note-port-flat", 0.5, 1.0, 9.7);
           id(pose).execute("upright", 0, 9.8, 0);
           id(pose).execute("eva-flat-far", 1.6, -0.8, 9.6);
+          id(pose).execute("note-flat", 1.6, -0.8, 9.6);
           id(pose).execute("eva-flat-level", 0, 0, 9.8);

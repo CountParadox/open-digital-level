@@ -6,26 +6,20 @@
 #include <cstdint>
 #include <cstdio>
 
-/// A calm number for the screen: whole degrees, then tenths within the last degree. It only changes once the
-/// angle has clearly moved, so it does not flicker between two values.
+/// A calm number for the screen, in whole degrees. It only changes once the angle has clearly moved, so it does
+/// not flicker between two values.
 class Readout {
  public:
   void update(float value) {
-    if (this->fine_ ? value > 1.3f : value < 1.0f) {
-      this->fine_ = !this->fine_;
-      this->shown_ = -100;
-    }
-    const float step = this->fine_ ? 0.1f : 1.0f;
-    if (std::fabs(value - this->shown_) > step * 0.65f)
-      this->shown_ = std::round(value / step) * step;
+    if (std::fabs(value - this->shown_) > 0.65f)
+      this->shown_ = std::lround(value);
   }
   void print(char *out, size_t size, const char *unit) const {
-    snprintf(out, size, this->fine_ ? "%.1f%s" : "%.0f%s", this->shown_, unit);
+    snprintf(out, size, "%d%s", this->shown_, unit);
   }
 
  protected:
-  bool fine_{false};
-  float shown_{-100};
+  int shown_{-100};
 };
 
 class Level {
@@ -67,7 +61,6 @@ class Level {
     this->face_down = this->z_ < 0;
 
     this->measure_();
-    this->off_text.update(this->off);
     this->right_text.update(std::fabs(this->right));
     this->up_text.update(std::fabs(this->up));
     const float a = this->flat ? this->right : this->roll, b = this->flat ? this->up : 0;
@@ -132,6 +125,7 @@ class Level {
     const float room = 0.3f;
     this->step = this->level ? 3 : this->off <= RANGE + (this->step >= 2 ? room : 0) ? 2
                  : this->off <= CLOSER + (this->step >= 1 ? room : 0) ? 1 : 0;
+    this->off_text.update(this->level ? 0 : this->off);  // never "1" while it says level
   }
 
   void measure_() {

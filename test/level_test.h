@@ -64,8 +64,8 @@ inline void test_level() {
     return std::string(text) == want;
   };
   check(reads(12.3f, "12") && reads(12.6f, "12") && reads(13.2f, "13") && reads(12.8f, "13"), "whole degrees far from level");
-  check(reads(0.6f, "0.6") && reads(0.65f, "0.6") && reads(0.3f, "0.3"), "tenths in the last degree");
-  check(reads(1.1f, "1.1") && reads(2.0f, "2") && reads(1.1f, "1"), "no flicker around one degree");
+  check(reads(2, "2") && reads(1.2f, "1") && reads(0.6f, "1") && reads(0.4f, "0"), "whole degrees near level");
+  check(reads(0.8f, "0") && l.level && reads(1, "1") && !l.level, "0 for as long as it says level");
   hold(20, 1000); const int s0 = l.step; hold(9, 1000); const int s1 = l.step; hold(2, 1000); const int s2 = l.step;
   hold(0, 1000); check(s0 == 0 && s1 == 1 && s2 == 2 && l.step == 3, "colours: red, orange, blue, green");
   hold(2.9f, 1000); hold(3.1f, 1000); const int near = l.step; hold(3.5f, 1000);
