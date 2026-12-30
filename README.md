@@ -58,7 +58,7 @@ The microphone is not used: it shares a pin with the speaker.
 
 `carrier/` has a 160 mm rail that the Core2 pushes into, like a small torpedo level. It has a flat base with a V-groove along the middle for pipes. It is one printed part with no screws.
 
-- Print it base down, without supports: PETG, 0.2 mm layers, 4 walls, 40% infill. PLA works too, but loses its grip sooner.
+- Print it base down, without supports: PETG, 0.2 mm layers, 4 walls, 40% infill. PLA is more likely to crack at the clip.
 - The screen, USB-C, power button, side lights and speaker stay clear. The reset button and SD slot are underneath, so pull the Core2 out to reach them.
 - **Set zero** once it is fitted, which also corrects for the print.
 
